@@ -2,11 +2,11 @@ import json, math, os, re, shutil, subprocess, tempfile, threading, time, uuid, 
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from fastapi import FastAPI, Form, File, UploadFile, HTTPException, Body
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from smart_engine import choose_clips, fetch_trends, REGIONS
 from social_studio import create_social_copy, PLATFORMS, STYLES
-from youtube_publisher import install_youtube_publisher
+from youtube_publisher import install_youtube_publisher, UPLOADS, UPLOAD_LOCK
 from social_connections import install_social_connections
 from media_enhance import make_subtitles, make_robot_voice, subtitle_filter
 
@@ -68,6 +68,52 @@ def _restore_local_jobs():
 _restore_local_jobs()
 MAX_DURATION_SECONDS=60*60
 MAX_BYTES=500*1024*1024
+MAX_ACTIVE_JOBS=2
+incoming_slots=threading.BoundedSemaphore(MAX_ACTIVE_JOBS)
+
+def cleanup_expired_jobs():
+    with mutex, UPLOAD_LOCK:
+        publishing={v.get("job_id") for v in UPLOADS.values()
+                    if v.get("status") in ("queued","working")}
+        now=time.time()
+        for key,val in list(jobs.items()):
+            if (now-val["created"]>JOB_TTL_SECONDS and key not in publishing
+                    and val["status"] not in ("queued","working")):
+                shutil.rmtree(val["folder"],ignore_errors=True)
+                del jobs[key]
+        # Clear abandoned folders left behind after a process restart.
+        for folder in ROOT.iterdir():
+            try:
+                if (folder.is_dir() and re.fullmatch(r"[a-f0-9]{32}",folder.name)
+                        and folder.name not in jobs and now-folder.stat().st_mtime>JOB_TTL_SECONDS):
+                    shutil.rmtree(folder,ignore_errors=True)
+            except OSError:
+                pass
+
+def _cleanup_loop():
+    while True:
+        time.sleep(300)
+        try:cleanup_expired_jobs()
+        except OSError:pass
+
+threading.Thread(target=_cleanup_loop,daemon=True).start()
+
+@app.middleware("http")
+async def reject_oversized_upload(request,call_next):
+    if request.method!="POST" or request.url.path.rstrip("/")!="/api/jobs":
+        return await call_next(request)
+    size=request.headers.get("content-length","")
+    # Require a known request size for this beta; reject chunked uploads before parsing.
+    if not size.isascii() or not size.isdigit() or len(size)>20:
+        return JSONResponse({"detail":"La subida requiere Content-Length válido."},status_code=411)
+    if int(size)>MAX_BYTES+1024*1024:
+        return JSONResponse({"detail":"El archivo supera los 500 MB."},status_code=413)
+    if not incoming_slots.acquire(blocking=False):
+        return JSONResponse({"detail":"Servidor ocupado. Vuelve a intentar."},status_code=503)
+    try:
+        return await call_next(request)
+    finally:
+        incoming_slots.release()
 
 def command(args,timeout=240):
     p=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=timeout)
@@ -299,10 +345,11 @@ def render(j,url,uploaded,length,count,title,manual_start,smart_mode,region,outp
         set_status(j,status="error",progress=0,message=msg[:200])
     finally:
         # Remove both uploaded and downloaded inputs, including incomplete downloads.
-        for input_file in work.glob("source.*"):
-            try:
-                if input_file.is_file():input_file.unlink(missing_ok=True)
-            except OSError:pass
+        for pattern in ("source*","voice_*.wav","subtitle_*","caption.txt"):
+            for input_file in work.glob(pattern):
+                try:
+                    if input_file.is_file():input_file.unlink(missing_ok=True)
+                except OSError:pass
 
 @app.get("/api/health")
 def health():return {"status":"ok","service":"ClipForge Web","smart_analysis":True,"max_duration_minutes":60,"max_file_mb":500,"subtitles_available":True,"robot_voice_available":True,"max_clips_per_job":12,"distinct_clips":True,"output_qualities":["720p","1080p"],"default_quality":"720p","framing_modes":["crop","fit","blur"],"zip_export_available":True,"pricing_preview":True,"billing_enabled":False,"build":os.getenv("RENDER_GIT_COMMIT","")[:10]}
@@ -333,12 +380,10 @@ async def create(url:str=Form(""),file:UploadFile|None=File(None),
     j=uuid.uuid4().hex
     folder=ROOT/j
     uploaded=None
+    cleanup_expired_jobs()
     with mutex:
         now=time.time()
-        for key,val in list(jobs.items()):
-            if now-val["created"]>JOB_TTL_SECONDS and val["status"] not in ("queued","working"):
-                shutil.rmtree(val["folder"],ignore_errors=True);del jobs[key]
-        if sum(v["status"] in ("queued","working") for v in jobs.values())>=2:
+        if sum(v["status"] in ("queued","working") for v in jobs.values())>=MAX_ACTIVE_JOBS:
             raise HTTPException(503,"Servidor ocupado. Vuelve a intentar.")
         # Reserve the slot atomically before any await or file copy.
         jobs[j]={"status":"queued","progress":0,"message":"Recibiendo archivo...","created":now,
