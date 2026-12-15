@@ -98,9 +98,9 @@ def make_robot_voice(text: str, target: Path):
     return target
 
 # Filename always contains generated ASCII-only job id; no interpolated user input.
-SUBTITLE_STYLE=("FontName=DejaVu Sans,FontSize=22,"
+SUBTITLE_STYLE=("FontName=DejaVu Sans,FontSize=13,"
                 "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-                "BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=130")
+                "BorderStyle=1,Outline=1,Shadow=0,Alignment=2,MarginV=50")
 
 def subtitle_filter(srt: Path):
     return "subtitles="+str(srt)+":force_style='"+SUBTITLE_STYLE+"'"
