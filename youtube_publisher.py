@@ -22,6 +22,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 PUBLIC_URL = os.environ.get("CLIPFORGE_PUBLIC_URL", "https://clipforge-web-dccq.onrender.com").rstrip("/")
 CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
@@ -317,7 +318,7 @@ def install_youtube_publisher(app, jobs, jobs_lock):
         if not source.is_file():
             raise HTTPException(404, "El MP4 temporal ya no existe.")
         try:
-            valid_session, renewed = _authorize_session(session)
+            valid_session, renewed = await run_in_threadpool(_authorize_session, session)
         except Exception:
             raise HTTPException(401, "Google requiere una nueva autorización. Desconecta y conecta YouTube.")
         upload_id = secrets.token_hex(16)
@@ -397,7 +398,7 @@ def install_youtube_publisher(app, jobs, jobs_lock):
         if any(not path.is_file() for path in paths):
             raise HTTPException(404, "Un Short ha expirado: genera otra vez los clips.")
         try:
-            valid_session, renewed = _authorize_session(session)
+            valid_session, renewed = await run_in_threadpool(_authorize_session, session)
         except Exception:
             raise HTTPException(401, "Vuelve a conectar tu cuenta de Google.")
         owner = hashlib.sha256(session["csrf"].encode("ascii")).hexdigest()
