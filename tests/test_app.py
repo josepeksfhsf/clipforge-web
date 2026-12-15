@@ -11,15 +11,19 @@ from starlette.responses import Response
 import main
 import social_connections
 import social_studio
+import media_enhance
 import youtube_publisher as yt
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "ROOT", tmp_path)
-    monkeypatch.setattr(main, "jobs", {})
+    main.jobs.clear()  # preserve the object captured by YouTube routes
     monkeypatch.setattr(yt, "UPLOADS", {})
     monkeypatch.setattr(social_studio, "_AI_CALLS", [])
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    yield
+    main.jobs.clear()
 
 @pytest.fixture
 def client():
@@ -108,3 +112,55 @@ def test_youtube_no_duplicates_or_cross_session_status(client,monkeypatch,tmp_pa
     assert client.get(url,headers=headers("otro")).status_code==404
     batch={**body,"style":"intriga"}
     assert client.post("/api/publish/youtube/batch",json=batch,headers=headers("uno")).status_code==409
+
+
+def run_job(client,video,**extra):
+    response=post(client,video,**extra)
+    assert response.status_code==202, response.text
+    jid=response.json()["id"]
+    for _ in range(240):
+        state=client.get(f"/api/jobs/{jid}").json()
+        if state["status"] in ("done","error") and not list((main.ROOT/jid).glob("source*")):
+            return jid,state
+        time.sleep(.5)
+    pytest.fail("timeout")
+
+def probe(path,entry,stream):
+    return subprocess.run(["ffprobe","-v","error","-select_streams",stream,"-show_entries","stream="+entry,
+        "-of","csv=p=0",str(path)],capture_output=True,text=True,check=True).stdout.strip()
+
+def test_export_60fps(client,video):
+    jid,state=run_job(client,video,fps="60")
+    assert state["status"]=="done", state
+    assert probe(main.ROOT/jid/"short_1.mp4","r_frame_rate","v")=="60/1"
+
+def test_natural_voice(client,video,monkeypatch,tmp_path):
+    sample=tmp_path/"voz.mp3"
+    subprocess.run(["ffmpeg","-y","-loglevel","error","-f","lavfi","-i","sine=frequency=300","-t","2",str(sample)],check=True)
+    calls=[]
+    class Reply:
+        def __enter__(self):return self
+        def __exit__(self,*a):return False
+        def read(self,limit):return sample.read_bytes()
+    monkeypatch.setenv("ELEVENLABS_API_KEY","test-key")
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID","VozDePrueba123")
+    monkeypatch.setattr(media_enhance,"_VOICE_CALLS",[])
+    monkeypatch.setattr(media_enhance.urllib.request,"urlopen",lambda req,timeout:(calls.append(req),Reply())[1])
+    jid,state=run_job(client,video,natural_voice="true",voice_text="Hola")
+    assert state["status"]=="done", state
+    assert state["clips"][0]["natural_voice_added"] is True
+    assert probe(main.ROOT/jid/"short_1.mp4","codec_name","a")=="aac"
+    assert len(calls)==1 and calls[0].full_url.startswith("https://api.elevenlabs.io/v1/text-to-speech/VozDePrueba123")
+
+def test_natural_voice_requires_configuration(client,video):
+    assert post(client,video,natural_voice="true").status_code==400
+    assert not main.jobs
+
+def test_natural_voice_provider_failure(client,video,monkeypatch):
+    def fail(req,timeout):raise OSError("HTTP Error 401: secreto")
+    monkeypatch.setenv("ELEVENLABS_API_KEY","test-key")
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID","VozDePrueba123")
+    monkeypatch.setattr(media_enhance,"_VOICE_CALLS",[])
+    monkeypatch.setattr(media_enhance.urllib.request,"urlopen",fail)
+    _,state=run_job(client,video,natural_voice="true")
+    assert state["status"]=="error" and "voz natural" in state["message"] and "secreto" not in state["message"]
