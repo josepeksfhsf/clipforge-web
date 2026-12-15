@@ -206,3 +206,26 @@ def test_public_render_error(error,expected):
     message=main.public_render_error(error)
     assert message.startswith(expected)
     assert "SECRET" not in message and "/tmp/" not in message
+
+
+def test_download_private_cache(client, tmp_path):
+    # Exercise both real HTTP download handlers without rendering or external APIs.
+    jid = "b" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    payload = b"local test clip"
+    (folder / "short_1.mp4").write_bytes(payload)
+    main.jobs[jid] = {"status": "done", "clips": [{}], "folder": str(folder),
+                      "created": time.time()}
+    mp4 = client.get(f"/api/jobs/{jid}/clips/1")
+    assert mp4.status_code == 200
+    assert mp4.content == payload
+    assert mp4.headers["cache-control"] == "private, no-store"
+    bundle = client.get(f"/api/jobs/{jid}/bundle")
+    assert bundle.status_code == 200
+    assert bundle.headers["cache-control"] == "private, no-store"
+    import io
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
+        assert archive.namelist() == ["ClipForge_Short_01.mp4"]
+        assert archive.read("ClipForge_Short_01.mp4") == payload
