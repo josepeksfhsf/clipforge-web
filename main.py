@@ -543,7 +543,8 @@ def clip(j:str,number:int):
             raise HTTPException(404,"Clip no encontrado.")
         path=Path(jobs[j]["folder"])/f"short_{number}.mp4"
     if not path.is_file():raise HTTPException(404,"Clip no disponible.")
-    return FileResponse(path,media_type="video/mp4",filename=f"ClipForge_Short_{number}.mp4")
+    return FileResponse(path,media_type="video/mp4",filename=f"ClipForge_Short_{number}.mp4",
+                        headers={"Cache-Control":"private, no-store"})
 
 install_youtube_publisher(app,jobs,mutex)
 install_social_connections(app)
