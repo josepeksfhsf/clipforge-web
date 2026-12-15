@@ -2,6 +2,8 @@
 import os
 import json
 import re
+import threading
+import time
 import unicodedata
 import urllib.request
 
@@ -14,6 +16,20 @@ PLATFORMS = {
 STYLES = {"intriga", "emocion", "informativo", "humor"}
 COMMON = {"la","de","el","un","una","los","las","que","con","para","por","del","como","este","esta","en","y","a","se","es","son","no","si","su","sus","me","te","lo","mi","tu","ya","yo","pero","muy","todo","fue","the","and","for","with","you","from","this","that","was","have","clip","short","video"}
 STOP = COMMON | {"cuando","entonces","vamos","bueno","quiero","puede","hacer","algo","asi","esta","este","bueno","mucho","poco","verdad","tambien","porque","aqui","donde","sobre","desde","hasta","como","encontrar","puedes","hacerlo","bien","esta"}
+
+_AI_CALLS=[]
+_AI_LOCK=threading.Lock()
+
+def _take_ai_slot():
+    """Per-process rolling hourly cap; use local templates when exhausted."""
+    try:limit=max(0,min(1000,int(os.getenv("CLIPFORGE_AI_HOURLY_LIMIT","60"))))
+    except ValueError:limit=60
+    with _AI_LOCK:
+        now=time.monotonic()
+        _AI_CALLS[:]=[t for t in _AI_CALLS if now-t<3600]
+        if len(_AI_CALLS)>=limit:return False
+        _AI_CALLS.append(now)
+        return True
 
 def clean(s, maximum=400):
     return " ".join(str(s or "").strip().split())[:maximum]
@@ -132,7 +148,7 @@ def _local_copy(platform, style, topic, transcript, matches, seconds):
 
 def _remote_model(platform,style,topic,transcript,matches,score):
     api_key=os.environ.get("OPENAI_API_KEY","").strip()
-    if not api_key:return None
+    if not api_key or not _take_ai_slot():return None
     prompt = {
       "platform":platform,"style":style,"topic":topic,"transcript":transcript[:500],
       "verified_matched_trends":matches[:3],"estimated_score_not_probability":score,
