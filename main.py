@@ -337,24 +337,7 @@ def render(j,url,uploaded,length,count,title,manual_start,smart_mode,region,outp
                 clips.append(result)
             set_status(j,status="done",progress=100,message="¡Clips listos!",clips=clips)
     except Exception as e:
-        msg=str(e)
-        lower=msg.lower()
-        if "not a bot" in lower or "sign in to confirm" in lower:
-            msg="YouTube bloqueó las descargas automáticas desde este servidor. Tu enlace es válido, pero debes subir el archivo del video desde tu dispositivo."
-        elif "login" in lower or "sign in" in lower or "private" in lower:
-            msg="La plataforma exige iniciar sesión o el video es privado. Prueba con un enlace público o sube un archivo propio."
-        elif "unsupported url" in lower or "no suitable" in lower:
-            msg="La plataforma no ofrece acceso a ese tipo de enlace. Prueba con el enlace directo al video o sube el archivo."
-        elif "403" in lower or "429" in lower or "forbidden" in lower:
-            msg="La plataforma rechazó el acceso automático al video desde Render. Prueba subiendo un archivo propio."
-        elif "timed out" in lower or "timeout" in lower:
-            msg="La plataforma no respondió a tiempo. Prueba más tarde o sube un archivo propio."
-        elif "youtube" in lower and "error" in lower:
-            msg="No fue posible obtener ese video desde YouTube. Puedes subir el archivo original."
-        elif "error" in lower and "yt_dlp" in lower:
-            msg="No fue posible descargar ese enlace. Puede estar restringido por la plataforma."
-        if isinstance(e,NaturalVoiceError):msg=str(e)
-        set_status(j,status="error",progress=0,message=msg[:200])
+        set_status(j,status="error",progress=0,message=public_render_error(e))
     finally:
         # Remove both uploaded and downloaded inputs, including incomplete downloads.
         for pattern in ("source*","voice_*","subtitle_*","caption.txt"):
@@ -362,6 +345,35 @@ def render(j,url,uploaded,length,count,title,manual_start,smart_mode,region,outp
                 try:
                     if input_file.is_file():input_file.unlink(missing_ok=True)
                 except OSError:pass
+
+def public_render_error(e):
+    raw=str(e)
+    lower=raw.lower()
+    msg="No se pudo procesar el video. Comprueba el archivo o enlace e inténtalo de nuevo."
+    if "not a bot" in lower or "sign in to confirm" in lower:
+        msg="YouTube bloqueó las descargas automáticas desde este servidor. Tu enlace es válido, pero debes subir el archivo del video desde tu dispositivo."
+    elif "login" in lower or "sign in" in lower or "private" in lower:
+        msg="La plataforma exige iniciar sesión o el video es privado. Prueba con un enlace público o sube un archivo propio."
+    elif "unsupported url" in lower or "no suitable" in lower:
+        msg="La plataforma no ofrece acceso a ese tipo de enlace. Prueba con el enlace directo al video o sube el archivo."
+    elif "403" in lower or "429" in lower or "forbidden" in lower:
+        msg="La plataforma rechazó el acceso automático al video desde Render. Prueba subiendo un archivo propio."
+    elif "timed out" in lower or "timeout" in lower:
+        msg="La plataforma no respondió a tiempo. Prueba más tarde o sube un archivo propio."
+    elif "youtube" in lower and "error" in lower:
+        msg="No fue posible obtener ese video desde YouTube. Puedes subir el archivo original."
+    elif "error" in lower and "yt_dlp" in lower:
+        msg="No fue posible descargar ese enlace. Puede estar restringido por la plataforma."
+    if isinstance(e,NaturalVoiceError):msg=str(e)
+    elif isinstance(e,ValueError) and raw in (
+        "El video debe estar grabado y durar como máximo 60 minutos.",
+        "No se pudo descargar ese video autorizado.",
+        "El video supera el límite de 500 MB.",
+        "El archivo no contiene video.",
+        "El video debe durar entre 2 segundos y 60 minutos.",
+        "El segundo de inicio debe dejar al menos 2 segundos de video.",
+    ):msg=raw
+    return msg[:200]
 
 @app.get("/api/health")
 def health():return {"status":"ok","service":"ClipForge Web","smart_analysis":True,"max_duration_minutes":60,"max_file_mb":500,"subtitles_available":True,"robot_voice_available":True,"natural_voice_available":natural_voice_available(),"fps_options":["original","60"],"ai_video_available":ai_video_available(),"max_clips_per_job":12,"distinct_clips":True,"output_qualities":["720p","1080p"],"default_quality":"720p","framing_modes":["crop","fit","blur"],"zip_export_available":True,"pricing_preview":True,"billing_enabled":False,"build":os.getenv("RENDER_GIT_COMMIT","")[:10]}
