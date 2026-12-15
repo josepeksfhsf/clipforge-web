@@ -195,6 +195,8 @@ def test_ai_video_disabled_without_keys(client,monkeypatch):
 
 @pytest.mark.parametrize("error,expected",[
     (RuntimeError("ffmpeg failed /tmp/private-file?token=SECRET"),"No se pudo procesar"),
+    (RuntimeError("ERROR: Private video. Sign in if granted access. SECRET"),"La plataforma exige"),
+    (RuntimeError("ffmpeg failed /tmp/private-output.mp4"),"No se pudo procesar"),
     (RuntimeError("HTTP 403 token=SECRET"),"La plataforma rechazó"),
     (subprocess.TimeoutExpired(["ffmpeg","SECRET"],10),"La plataforma no respondió"),
     (ValueError("El archivo no contiene video."),"El archivo no contiene video."),
