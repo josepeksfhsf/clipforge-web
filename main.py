@@ -243,7 +243,7 @@ def render(j,url,uploaded,length,count,title,manual_start,smart_mode,region,outp
                     title_y="h*0.10" if captions_count else "h*0.82"
                     fontsize=46 if output_quality=="1080" else 32
                     border=17 if output_quality=="1080" else 12
-                    vf+=",drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile="+str(work/"caption.txt")+f":fontcolor=white:fontsize={fontsize}:box=1:boxcolor=black@0.65:boxborderw={border}:x=(w-text_w)/2:y="+title_y
+                    vf+=",drawtext=expansion=none:fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile="+str(work/"caption.txt")+f":fontcolor=white:fontsize={fontsize}:box=1:boxcolor=black@0.65:boxborderw={border}:x=(w-text_w)/2:y="+title_y
                 if captions_count:
                     vf+=","+subtitle_filter(srt)
                 audio_path=None
@@ -298,8 +298,10 @@ def render(j,url,uploaded,length,count,title,manual_start,smart_mode,region,outp
             msg="No fue posible descargar ese enlace. Puede estar restringido por la plataforma."
         set_status(j,status="error",progress=0,message=msg[:200])
     finally:
-        if uploaded:
-            try:Path(uploaded).unlink(missing_ok=True)
+        # Remove both uploaded and downloaded inputs, including incomplete downloads.
+        for input_file in work.glob("source.*"):
+            try:
+                if input_file.is_file():input_file.unlink(missing_ok=True)
             except OSError:pass
 
 @app.get("/api/health")
@@ -328,6 +330,9 @@ async def create(url:str=Form(""),file:UploadFile|None=File(None),
     if len(voice_text)>180: raise HTTPException(400,"La narración admite máximo 180 caracteres.")
     if bool(url.strip())==bool(file and file.filename):raise HTTPException(400,"Elige un enlace o un archivo.")
     normalized=normalize_video_url(url) if url.strip() else ""
+    j=uuid.uuid4().hex
+    folder=ROOT/j
+    uploaded=None
     with mutex:
         now=time.time()
         for key,val in list(jobs.items()):
@@ -335,11 +340,12 @@ async def create(url:str=Form(""),file:UploadFile|None=File(None),
                 shutil.rmtree(val["folder"],ignore_errors=True);del jobs[key]
         if sum(v["status"] in ("queued","working") for v in jobs.values())>=2:
             raise HTTPException(503,"Servidor ocupado. Vuelve a intentar.")
-    j=uuid.uuid4().hex
-    folder=ROOT/j
-    folder.mkdir(mode=0o700)
-    uploaded=None
+        # Reserve the slot atomically before any await or file copy.
+        jobs[j]={"status":"queued","progress":0,"message":"Recibiendo archivo...","created":now,
+                 "folder":str(folder),"clips":[],"analysis":None,"topic_hint":title[:80],
+                 "copy_cache":{},"output_quality":output_quality,"framing":framing}
     try:
+        folder.mkdir(mode=0o700)
         if file and file.filename:
             ext=Path(file.filename).suffix.lower()
             if ext not in (".mp4",".mov",".mkv",".webm",".m4v"):
@@ -352,13 +358,12 @@ async def create(url:str=Form(""),file:UploadFile|None=File(None),
                     if size>MAX_BYTES:raise HTTPException(413,"El archivo supera los 500 MB. Usa un archivo más comprimido.")
                     f.write(chunk)
             if size<1024:raise HTTPException(400,"Archivo vacío.")
-        with mutex:
-            jobs[j]={"status":"queued","progress":0,"message":"En cola...","created":time.time(),
-                     "folder":str(folder),"clips":[],"analysis":None,"topic_hint":title[:80],
-                     "copy_cache":{},"output_quality":output_quality,"framing":framing}
-            _persist_job(j)
+        set_status(j,message="En cola...")
         threading.Thread(target=render,args=(j,normalized,str(uploaded) if uploaded else None,length,count,title,start,smart,region,output_quality,framing,subtitles,robot_voice,voice_text),daemon=True).start()
-    except Exception:
+    except BaseException:
+        # Release the reservation even when an async upload is cancelled.
+        with mutex:
+            jobs.pop(j,None)
         shutil.rmtree(folder,ignore_errors=True)
         raise
     return {"id":j,"status":"queued"}
