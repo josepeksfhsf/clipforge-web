@@ -352,7 +352,7 @@ def public_render_error(e):
     msg="No se pudo procesar el video. Comprueba el archivo o enlace e inténtalo de nuevo."
     if "not a bot" in lower or "sign in to confirm" in lower:
         msg="YouTube bloqueó las descargas automáticas desde este servidor. Tu enlace es válido, pero debes subir el archivo del video desde tu dispositivo."
-    elif "login" in lower or "sign in" in lower or "private" in lower:
+    elif "login" in lower or "sign in" in lower or "private video" in lower or "video is private" in lower:
         msg="La plataforma exige iniciar sesión o el video es privado. Prueba con un enlace público o sube un archivo propio."
     elif "unsupported url" in lower or "no suitable" in lower:
         msg="La plataforma no ofrece acceso a ese tipo de enlace. Prueba con el enlace directo al video o sube el archivo."
