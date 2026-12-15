@@ -199,7 +199,7 @@ def _token_facebook(code):
     pages=[]
     try:
         result=_get("https://graph.facebook.com/"+GRAPH_VERSION+"/me/accounts",
-                  {"fields":"id,name","limit":"25","access_token":token})
+                  {"fields":"id,name","limit":"10","access_token":token})
         pages=[{"id":str(p.get("id") or ""),"name":str(p.get("name") or "")[:65]}
                for p in result.get("data",[]) if p.get("id")]
     except Exception:
