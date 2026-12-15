@@ -229,3 +229,25 @@ def test_download_private_cache(client, tmp_path):
     with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
         assert archive.namelist() == ["ClipForge_Short_01.mp4"]
         assert archive.read("ClipForge_Short_01.mp4") == payload
+
+
+def test_restore_completed_job_without_inputs(client, tmp_path):
+    # Local restart simulation: no network, paid APIs or rendering.
+    jid = "c" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    payload = b"persisted clip"
+    (folder / "short_1.mp4").write_bytes(payload)
+    main.jobs[jid] = {"status": "done", "progress": 100, "message": "ready",
+                      "created": time.time(), "clips": [{}], "analysis": None,
+                      "folder": str(folder), "copy_cache": {}}
+    main._persist_job(jid)
+    main.jobs.clear()
+    main._restore_local_jobs()
+    assert client.get(f"/api/jobs/{jid}").json()["status"] == "done"
+    assert client.get(f"/api/jobs/{jid}/clips/1").content == payload
+    (folder / "short_1.mp4").unlink()
+    main.jobs.clear()
+    main._restore_local_jobs()
+    assert client.get(f"/api/jobs/{jid}").json()["status"] == "error"
+    assert client.get(f"/api/jobs/{jid}/clips/1").status_code == 404
