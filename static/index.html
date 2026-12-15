@@ -120,6 +120,9 @@ header{gap:14px;flex-wrap:wrap}
 .skip-link:focus{top:10px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 @media(max-width:480px){.header-actions{gap:6px}.header-actions a,.header-actions button{font-size:11px;padding:9px}.hero{margin:39px auto 25px}.hero p{font-size:16px}.download-all{width:100%;justify-content:center;text-align:center}}
+#ai-video-key{width:100%;padding:14px;border-radius:12px;border:1px solid #3a4266;background:#0d1224;color:#edf0ff;font:inherit}
+#ai-video-go,#ai-video-resume{width:100%;margin-top:12px;padding:13px;border:0;border-radius:12px;background:linear-gradient(135deg,#955aff,#6c4fd0);color:#fff;font:inherit;font-weight:750;cursor:pointer}
+#ai-video-go:disabled,#ai-video-resume:disabled{opacity:.6;cursor:wait}
 </style></head><body><a class="skip-link" href="#clipforge-main">Saltar al contenido</a><div class="container">
 <header><div class="logo"><span class="mark">✂</span>ClipForge <span style="color:#b79afa">Web</span></div>
 <div class="header-actions"><a href="/ayuda.html">❔ Ayuda</a><a href="/planes.html">💎 Planes (próximamente)</a><button id="share-clipforge" type="button">↗ Compartir ClipForge</button><div class="pill" id="service-health" role="status" aria-live="polite">● Comprobando</div></div></header>
@@ -173,6 +176,19 @@ header{gap:14px;flex-wrap:wrap}
 <input id="robot-text" type="text" maxlength="180" placeholder="Ej.: No vas a creer lo que pasa en esta partida">
 <p class="note">Si lo dejas vacío, leerá el texto en pantalla o una frase introductoria genérica.</p>
 </div>
+</section>
+<section class="editing-options hidden" id="ai-video-section">
+<h3>✨ Crear video desde texto (Wan 2.2)</h3>
+<p class="note">Solo para el dueño. Cada generación puede tener costo. El resultado es un clip vertical corto, sin narración añadida.</p>
+<label for="ai-video-key">Tu clave privada</label>
+<input id="ai-video-key" type="password" autocomplete="off">
+<label for="ai-video-prompt">¿Qué quieres ver?</label>
+<input id="ai-video-prompt" type="text" maxlength="800" placeholder="Ej.: un personaje de bloques explorando un pueblo mágico">
+<button type="button" id="ai-video-go">Generar video con IA</button>
+<button type="button" id="ai-video-resume" class="hidden">Consultar generación anterior</button>
+<p class="note" id="ai-video-status" aria-live="polite"></p>
+<video id="ai-video-player" class="hidden" controls playsinline style="width:100%;max-width:280px"></video>
+<a id="ai-video-download" class="download hidden" download="ClipForge_IA.mp4">⬇ Descargar MP4</a>
 </section>
 <section class="auto-yt" id="auto-youtube">
 <strong>📣 ¿Quieres subir automáticamente los clips a YouTube?</strong>
@@ -317,6 +333,7 @@ async function updateServiceHealth(){
   const result=await response.json();
   if(result.status!=="ok")throw Error("offline");
   $("natural-voice-option").classList.toggle("hidden",!result.natural_voice_available);
+  $("ai-video-section").classList.toggle("hidden",!result.ai_video_available);
   if(!result.natural_voice_available){$("enable-natural-voice").checked=false;updateVoiceFields("enable-natural-voice","enable-robot-voice");}
   el.textContent="● Servidor operativo";
   el.style.color="#76e9cc";
@@ -742,6 +759,46 @@ function updateVoiceFields(changed,other){
 }
 $("enable-robot-voice").addEventListener("change",()=>updateVoiceFields("enable-robot-voice","enable-natural-voice"));
 $("enable-natural-voice").addEventListener("change",()=>updateVoiceFields("enable-natural-voice","enable-robot-voice"));
+let aiVideoId=null,aiVideoBlob=null;
+async function aiVideoCall(path,key,options={}){
+  const response=await fetch(path,{...options,cache:"no-store",headers:{"Content-Type":"application/json","x-clipforge-owner-key":key}});
+  if(!response.ok)throw Error((await response.json().catch(()=>({}))).detail||"No se pudo completar.");
+  return response;
+}
+async function handleAiVideo(resume){
+  const button=$("ai-video-go"),retry=$("ai-video-resume"),status=$("ai-video-status"),key=$("ai-video-key").value;
+  if(!key){status.textContent="Introduce tu clave privada.";return;}
+  if(!resume){
+    const prompt=$("ai-video-prompt").value.trim();
+    if(prompt.length<3){status.textContent="Describe el video.";return;}
+    if(!window.confirm("Esta generación puede tener costo. ¿Continuar?"))return;
+    aiVideoId=null;
+  }
+  button.disabled=true;retry.disabled=true;
+  $("ai-video-player").classList.add("hidden");$("ai-video-download").classList.add("hidden");
+  if(aiVideoBlob){$("ai-video-player").removeAttribute("src");$("ai-video-download").removeAttribute("href");URL.revokeObjectURL(aiVideoBlob);aiVideoBlob=null;}
+  status.textContent="Enviando...";
+  try{
+    if(!resume){
+      const data=await(await aiVideoCall("/api/ai-video",key,{method:"POST",body:JSON.stringify({prompt:$("ai-video-prompt").value})})).json();
+      aiVideoId=data.id;
+    }
+    let state="working";
+    for(let i=0;i<150&&state==="working";i++){
+      status.textContent="Generando el video...";
+      await new Promise(done=>setTimeout(done,4000));
+      state=(await(await aiVideoCall("/api/ai-video/"+encodeURIComponent(aiVideoId),key)).json()).status;
+    }
+    if(state!=="done")throw Error(state==="error"?"La generación falló.":"Sigue pendiente. Consulta la generación anterior sin crear otra.");
+    aiVideoBlob=URL.createObjectURL(await(await aiVideoCall("/api/ai-video/"+encodeURIComponent(aiVideoId)+"/file",key)).blob());
+    $("ai-video-player").src=aiVideoBlob;$("ai-video-download").href=aiVideoBlob;
+    $("ai-video-player").classList.remove("hidden");$("ai-video-download").classList.remove("hidden");
+    status.textContent="¡Listo! Descárgalo ahora.";
+  }catch(e){status.textContent=e.message}
+  finally{button.disabled=false;retry.disabled=false;retry.classList.toggle("hidden",!aiVideoId);}
+}
+$("ai-video-go").addEventListener("click",()=>handleAiVideo(false));
+$("ai-video-resume").addEventListener("click",()=>handleAiVideo(true));
 async function generateClipMetadata(jobId,number,preview){
   try{
     const response=await fetch("/api/jobs/"+encodeURIComponent(jobId)+"/copy",{
