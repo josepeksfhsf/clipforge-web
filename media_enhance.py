@@ -4,7 +4,12 @@ Subtitles are derived from speech in each chosen excerpt using local Whisper tin
 Robot narration is synthesized with Debian espeak-ng (not the Loquendo service).
 Never synthesize facts or upload any media without the user's opt-in.
 """
+import json
 import math
+import os
+import threading
+import time
+import urllib.request
 import re
 import subprocess
 import textwrap
@@ -95,6 +100,47 @@ def make_robot_voice(text: str, target: Path):
           "-w",str(target),text],timeout=40)
     if not target.is_file() or target.stat().st_size<1000:
         raise RuntimeError("No se pudo generar la narración robótica.")
+    return target
+
+class NaturalVoiceError(RuntimeError):
+    pass
+
+_VOICE_CALLS=[]
+_VOICE_LOCK=threading.Lock()
+
+def natural_voice_available():
+    return bool(os.environ.get("ELEVENLABS_API_KEY","").strip()
+                and re.fullmatch(r"[A-Za-z0-9]{8,64}",os.environ.get("ELEVENLABS_VOICE_ID","").strip()))
+
+def make_natural_voice(text: str, target: Path):
+    """Generate narration from text only; never send the source video."""
+    text=" ".join((text or "").split()).strip()[:180]
+    if not text:
+        raise NaturalVoiceError("Introduce un texto para la narración.")
+    if not natural_voice_available():
+        raise NaturalVoiceError("La voz natural no está configurada.")
+    try:limit=max(0,min(1000,int(os.getenv("CLIPFORGE_VOICE_HOURLY_LIMIT","30"))))
+    except ValueError:limit=30
+    with _VOICE_LOCK:
+        now=time.monotonic()
+        _VOICE_CALLS[:]=[t for t in _VOICE_CALLS if now-t<3600]
+        if len(_VOICE_CALLS)>=limit:
+            raise NaturalVoiceError("Se alcanzó el límite de voz natural por hora. Usa la voz robótica o prueba más tarde.")
+        _VOICE_CALLS.append(now)
+    request=urllib.request.Request(
+        "https://api.elevenlabs.io/v1/text-to-speech/"+os.environ["ELEVENLABS_VOICE_ID"].strip()
+        +"?output_format=mp3_44100_128",
+        data=json.dumps({"text":text,"model_id":os.getenv("ELEVENLABS_MODEL_ID","eleven_multilingual_v2")}).encode("utf-8"),
+        headers={"xi-api-key":os.environ["ELEVENLABS_API_KEY"].strip(),"Content-Type":"application/json","Accept":"audio/mpeg"},
+        method="POST")
+    try:
+        with urllib.request.urlopen(request,timeout=45) as response:
+            audio=response.read(5*1024*1024+1)
+    except OSError:
+        raise NaturalVoiceError("El servicio de voz natural no respondió bien. Revisa la configuración o usa la voz robótica.") from None
+    if not 1000<=len(audio)<=5*1024*1024:
+        raise NaturalVoiceError("El servicio de voz natural devolvió un audio inválido.")
+    target.write_bytes(audio)
     return target
 
 # Filename always contains generated ASCII-only job id; no interpolated user input.
