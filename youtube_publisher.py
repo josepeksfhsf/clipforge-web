@@ -66,6 +66,17 @@ def _session(request):
         return None
 
 
+def _owner(session):
+    return hashlib.sha256(session["csrf"].encode("ascii")).hexdigest()
+
+def _blocks_repeat(record,owner,jid,number=None):
+    if record.get("owner")!=owner or record.get("job_id")!=jid:
+        return False
+    if record.get("status")=="error" and not record.get("completed",0):
+        # A remote failure can be ambiguous; block accidental duplicate attempts.
+        return True
+    return number is None or record.get("kind")=="batch" or record.get("number")==number
+
 def _session_cookie(response, data):
     value = _cipher().encrypt(json.dumps(data, separators=(",", ":")).encode("utf-8")).decode("ascii")
     response.set_cookie(
@@ -322,9 +333,12 @@ def install_youtube_publisher(app, jobs, jobs_lock):
         except Exception:
             raise HTTPException(401, "Google requiere una nueva autorización. Desconecta y conecta YouTube.")
         upload_id = secrets.token_hex(16)
+        owner = _owner(session)
         record = {"status": "queued", "progress": 0, "message": "En cola para YouTube", "url": None,
-                  "created": time.time()}
+                  "created": time.time(), "owner": owner, "job_id": jid, "number": num}
         with UPLOAD_LOCK:
+            if any(_blocks_repeat(x,owner,jid,num) for x in UPLOADS.values()):
+                raise HTTPException(409, "Este Short ya se intentó publicar. Comprueba YouTube Studio.")
             # One active upload per instance; bound job metadata.
             if sum(x["status"] in ("queued", "working") for x in UPLOADS.values()) >= 2:
                 raise HTTPException(429, "Ya hay dos subidas pendientes. Comprueba su progreso.")
@@ -401,14 +415,10 @@ def install_youtube_publisher(app, jobs, jobs_lock):
             valid_session, renewed = await run_in_threadpool(_authorize_session, session)
         except Exception:
             raise HTTPException(401, "Vuelve a conectar tu cuenta de Google.")
-        owner = hashlib.sha256(session["csrf"].encode("ascii")).hexdigest()
+        owner = _owner(session)
         with UPLOAD_LOCK:
-            # Deliberately reject duplicate batches; never post twice by double-click.
-            for old in UPLOADS.values():
-                if (old.get("kind") == "batch" and old.get("owner") == owner
-                        and old.get("job_id") == jid
-                        and (old.get("status") != "error" or old.get("completed", 0) > 0)):
-                    raise HTTPException(409, "Los Shorts de este trabajo ya se enviaron o están en proceso.")
+            if any(_blocks_repeat(old,owner,jid) for old in UPLOADS.values()):
+                raise HTTPException(409, "Ya se intentó publicar parte de este trabajo. Comprueba YouTube Studio.")
             if sum(x["status"] in ("queued", "working") for x in UPLOADS.values()) >= 2:
                 raise HTTPException(429, "Ya hay dos publicaciones pendientes.")
             for k, v in list(UPLOADS.items()):
@@ -471,6 +481,6 @@ def install_youtube_publisher(app, jobs, jobs_lock):
             raise HTTPException(404, "Publicación no encontrada.")
         with UPLOAD_LOCK:
             record = UPLOADS.get(upload_id)
-            if not record:
+            if not record or record.get("owner") != _owner(session):
                 raise HTTPException(404, "Publicación no encontrada o servidor reiniciado.")
             return {k: record.get(k) for k in ("status", "progress", "message", "url", "videos", "completed", "total")}
