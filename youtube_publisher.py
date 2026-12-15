@@ -72,9 +72,8 @@ def _owner(session):
 def _blocks_repeat(record,owner,jid,number=None):
     if record.get("owner")!=owner or record.get("job_id")!=jid:
         return False
-    if record.get("status")=="error" and not record.get("completed",0):
-        # A remote failure can be ambiguous; block accidental duplicate attempts.
-        return True
+    # A remote failure can be ambiguous; block repeats of the same clip or batch,
+    # while allowing unrelated individual clips.
     return number is None or record.get("kind")=="batch" or record.get("number")==number
 
 def _session_cookie(response, data):
