@@ -162,10 +162,12 @@ header{gap:14px;flex-wrap:wrap}
 </section>
 <p class="note">Para videos largos, la IA toma muestras de distintas partes del contenido. No necesita analizar todos los fotogramas.</p>
 <label for="title">Texto en pantalla (opcional)</label><input id="title" maxlength="80" placeholder="¡No te esperabas este final!">
+<div style="margin:12px 0"><label for="fps">🎥 Fluidez</label><select id="fps"><option value="original" selected>Original del video (recomendado)</option><option value="60">60 FPS (tarda más)</option></select><p class="note">60 FPS repite cuadros si el original tiene menos; no crea movimiento nuevo.</p></div>
 <section class="editing-options" id="editing-options">
 <h3>🎙️ Edición con IA: subtítulos y narración</h3>
 <label class="check"><input id="enable-subtitles" type="checkbox" checked><span><strong>📝 Añadir subtítulos automáticos</strong><span style="display:block;font-weight:400">Se generan desde el audio con Whisper y quedan incrustados en el MP4. Si no hay voz reconocible, no aparecerán.</span></span></label>
 <label class="check"><input id="enable-robot-voice" type="checkbox"><span><strong>🔊 Añadir voz robótica en español (estilo clásico)</strong><span style="display:block;font-weight:400">Narrador sintético parecido al estilo Loquendo, creado con eSpeak NG. No utiliza la voz comercial de Loquendo.</span></span></label>
+<label class="check hidden" id="natural-voice-option"><input id="enable-natural-voice" type="checkbox"><span><strong>🗣️ Añadir voz natural en español</strong><span style="display:block;font-weight:400">El texto del narrador se envía a ElevenLabs para generar el audio.</span></span></label>
 <div id="robot-text-fields" class="hidden">
 <label for="robot-text">¿Qué debe decir el narrador?</label>
 <input id="robot-text" type="text" maxlength="180" placeholder="Ej.: No vas a creer lo que pasa en esta partida">
@@ -314,6 +316,8 @@ async function updateServiceHealth(){
   if(!response.ok)throw Error("offline");
   const result=await response.json();
   if(result.status!=="ok")throw Error("offline");
+  $("natural-voice-option").classList.toggle("hidden",!result.natural_voice_available);
+  if(!result.natural_voice_available){$("enable-natural-voice").checked=false;updateVoiceFields("enable-natural-voice","enable-robot-voice");}
   el.textContent="● Servidor operativo";
   el.style.color="#76e9cc";
   el.style.background="#143b38";
@@ -511,10 +515,11 @@ publish.addEventListener("click",()=>{
  $("social-hub").scrollIntoView({behavior:"smooth",block:"start"});
 });
 info.append(publish);
-if(c.subtitles_added||c.robot_voice_added){
+if(c.subtitles_added||c.robot_voice_added||c.natural_voice_added){
  const effects=document.createElement("div");effects.className="scoreinfo";
  effects.textContent=[c.subtitles_added?"📝 Subtítulos incorporados":"",
- c.robot_voice_added?"🔊 Narración robótica":""].filter(Boolean).join(" · ");
+ c.robot_voice_added?"🔊 Narración robótica":"",
+ c.natural_voice_added?"🗣️ Narración con voz natural":""].filter(Boolean).join(" · ");
  info.append(effects);
 }
 const preview=document.createElement("div");preview.className="metadata-preview";preview.textContent="✨ Creando título, descripción y hashtags...";
@@ -557,6 +562,7 @@ if($("manual-mode").checked){
 body.append("subtitles",String($("enable-subtitles").checked));
 body.append("robot_voice",String($("enable-robot-voice").checked));
 body.append("voice_text",$("robot-text").value.trim());
+body.append("natural_voice",String($("enable-natural-voice").checked));body.append("fps",$("fps").value);
 body.append("rights","true");body.append("smart",String($("smart-mode").checked&&!$("manual-mode").checked));body.append("region",$("trend-region").value);try{
 const data=await new Promise((resolve,reject)=>{
   const xhr=new XMLHttpRequest();
@@ -730,9 +736,12 @@ function choosePublish(upload){
 }
 $("publish-no").addEventListener("click",()=>choosePublish(false));
 $("publish-yes").addEventListener("click",()=>choosePublish(true));
-$("enable-robot-voice").addEventListener("change",()=>{
-  $("robot-text-fields").classList.toggle("hidden",!$("enable-robot-voice").checked);
-});
+function updateVoiceFields(changed,other){
+  if($(changed).checked)$(other).checked=false;
+  $("robot-text-fields").classList.toggle("hidden",!$("enable-robot-voice").checked&&!$("enable-natural-voice").checked);
+}
+$("enable-robot-voice").addEventListener("change",()=>updateVoiceFields("enable-robot-voice","enable-natural-voice"));
+$("enable-natural-voice").addEventListener("change",()=>updateVoiceFields("enable-natural-voice","enable-robot-voice"));
 async function generateClipMetadata(jobId,number,preview){
   try{
     const response=await fetch("/api/jobs/"+encodeURIComponent(jobId)+"/copy",{
