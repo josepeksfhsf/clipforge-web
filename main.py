@@ -8,6 +8,7 @@ from smart_engine import choose_clips, fetch_trends, REGIONS
 from social_studio import create_social_copy, PLATFORMS, STYLES
 from youtube_publisher import install_youtube_publisher, UPLOADS, UPLOAD_LOCK
 from social_connections import install_social_connections
+from ai_video import install_ai_video, ai_video_available
 from media_enhance import (make_subtitles, make_robot_voice, make_natural_voice,
                            natural_voice_available, NaturalVoiceError, subtitle_filter)
 
@@ -363,7 +364,7 @@ def render(j,url,uploaded,length,count,title,manual_start,smart_mode,region,outp
                 except OSError:pass
 
 @app.get("/api/health")
-def health():return {"status":"ok","service":"ClipForge Web","smart_analysis":True,"max_duration_minutes":60,"max_file_mb":500,"subtitles_available":True,"robot_voice_available":True,"natural_voice_available":natural_voice_available(),"fps_options":["original","60"],"max_clips_per_job":12,"distinct_clips":True,"output_qualities":["720p","1080p"],"default_quality":"720p","framing_modes":["crop","fit","blur"],"zip_export_available":True,"pricing_preview":True,"billing_enabled":False,"build":os.getenv("RENDER_GIT_COMMIT","")[:10]}
+def health():return {"status":"ok","service":"ClipForge Web","smart_analysis":True,"max_duration_minutes":60,"max_file_mb":500,"subtitles_available":True,"robot_voice_available":True,"natural_voice_available":natural_voice_available(),"fps_options":["original","60"],"ai_video_available":ai_video_available(),"max_clips_per_job":12,"distinct_clips":True,"output_qualities":["720p","1080p"],"default_quality":"720p","framing_modes":["crop","fit","blur"],"zip_export_available":True,"pricing_preview":True,"billing_enabled":False,"build":os.getenv("RENDER_GIT_COMMIT","")[:10]}
 
 @app.get("/api/trends")
 def trends(region:str="CL"):
@@ -534,5 +535,6 @@ def clip(j:str,number:int):
 
 install_youtube_publisher(app,jobs,mutex)
 install_social_connections(app)
+install_ai_video(app)
 
 app.mount("/",StaticFiles(directory=str(BASE/"static"),html=True),name="site")
