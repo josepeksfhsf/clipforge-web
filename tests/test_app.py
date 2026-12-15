@@ -12,6 +12,7 @@ import main
 import social_connections
 import social_studio
 import media_enhance
+import ai_video
 import youtube_publisher as yt
 
 @pytest.fixture(autouse=True)
@@ -164,3 +165,29 @@ def test_natural_voice_provider_failure(client,video,monkeypatch):
     monkeypatch.setattr(media_enhance.urllib.request,"urlopen",fail)
     _,state=run_job(client,video,natural_voice="true")
     assert state["status"]=="error" and "voz natural" in state["message"] and "secreto" not in state["message"]
+
+
+def test_ai_video_owner_only_and_limit(client,monkeypatch):
+    calls=[]
+    def fake(url,payload=None):
+        calls.append(payload)
+        return {"id":"abcdefghij1234","status":"succeeded","output":"https://evil.example/x.mp4"}
+    monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-123")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
+    monkeypatch.setattr(ai_video,"_CALLS",[])
+    monkeypatch.setattr(ai_video,"_replicate",fake)
+    body={"prompt":"un zorro en la nieve"}
+    assert client.post("/api/ai-video",json=body).status_code==403
+    assert not calls
+    good={"x-clipforge-owner-key":"clave-larga-de-prueba-123"}
+    assert client.post("/api/ai-video",json=body,headers=good).status_code==202
+    assert calls[0]["input"]["aspect_ratio"]=="9:16"
+    assert client.post("/api/ai-video",json=body,headers=good).status_code==429
+    assert client.get("/api/ai-video/abcdefghij1234").status_code==403
+    assert client.get("/api/ai-video/abcdefghij1234",headers=good).json()=={"status":"done"}
+    assert client.get("/api/ai-video/abcdefghij1234/file",headers=good).status_code==502
+
+def test_ai_video_disabled_without_keys(client,monkeypatch):
+    monkeypatch.delenv("REPLICATE_API_TOKEN",raising=False)
+    assert client.post("/api/ai-video",json={"prompt":"hola mundo"}).status_code==503
