@@ -8,7 +8,8 @@ from smart_engine import choose_clips, fetch_trends, REGIONS
 from social_studio import create_social_copy, PLATFORMS, STYLES
 from youtube_publisher import install_youtube_publisher, UPLOADS, UPLOAD_LOCK
 from social_connections import install_social_connections
-from media_enhance import make_subtitles, make_robot_voice, subtitle_filter
+from media_enhance import (make_subtitles, make_robot_voice, make_natural_voice,
+                           natural_voice_available, NaturalVoiceError, subtitle_filter)
 
 BASE=Path(__file__).parent
 ROOT=Path(tempfile.gettempdir())/"clipforge_web"
@@ -225,7 +226,7 @@ def portrait_video_filter(width:int,height:int,framing:str="crop"):
     return (f"scale={width}:{height}:force_original_aspect_ratio=increase,"
             f"crop={width}:{height},setsar=1,format=yuv420p")
 
-def render(j,url,uploaded,length,count,title,manual_start,smart_mode,region,output_quality="720",framing="crop",subtitles=False,robot_voice=False,voice_text=""):
+def render(j,url,uploaded,length,count,title,manual_start,smart_mode,region,output_quality="720",framing="crop",subtitles=False,robot_voice=False,voice_text="",natural_voice=False,fps="original"):
     work=Path(jobs[j]["folder"])
     try:
         with slot:
@@ -292,8 +293,16 @@ def render(j,url,uploaded,length,count,title,manual_start,smart_mode,region,outp
                     vf+=",drawtext=expansion=none:fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile="+str(work/"caption.txt")+f":fontcolor=white:fontsize={fontsize}:box=1:boxcolor=black@0.65:boxborderw={border}:x=(w-text_w)/2:y="+title_y
                 if captions_count:
                     vf+=","+subtitle_filter(srt)
+                if fps=="60":
+                    # Repeat frames if needed; this is not motion interpolation.
+                    vf+=",fps=60"
                 audio_path=None
-                if robot_voice:
+                if natural_voice:
+                    audio_path=work/"voice_natural.mp3"
+                    if not audio_path.is_file():
+                        set_status(j,message="Generando la narración con voz natural...")
+                        make_natural_voice(voice_text or title or "Mira este momento y cuéntame qué opinas.",audio_path)
+                elif robot_voice:
                     audio_path=work/f"voice_{i+1}.wav"
                     narration=voice_text or title or "Mira este momento y cuéntame qué opinas."
                     make_robot_voice(narration,audio_path)
@@ -313,10 +322,11 @@ def render(j,url,uploaded,length,count,title,manual_start,smart_mode,region,outp
                 else:
                     cmd.extend(["-map","0:a:0?"])
                 cmd.extend(["-c:a","aac","-b:a","96k","-movflags","+faststart",str(out)])
-                command(cmd,230)
+                command(cmd,460 if fps=="60" else 230)
                 result={"name":f"Short {i+1}","ordinal":i+1,"start":start,"length":round(clip_duration,1),"url":f"/api/jobs/{j}/clips/{i+1}","quality":output_quality+"p","width":output_width,"height":output_height,
                         "subtitles_added":bool(captions_count),"subtitle_blocks":captions_count,
-                        "robot_voice_added":bool(audio_path),"framing":framing}
+                        "robot_voice_added":bool(audio_path) and not natural_voice,
+                        "natural_voice_added":bool(audio_path) and natural_voice,"fps":fps,"framing":framing}
                 if subtitle_text:
                     result["transcript"]=subtitle_text[:550]
                 if smart_mode and smart_data and not smart_data.get("unavailable") and i<len(picks):
@@ -342,17 +352,18 @@ def render(j,url,uploaded,length,count,title,manual_start,smart_mode,region,outp
             msg="No fue posible obtener ese video desde YouTube. Puedes subir el archivo original."
         elif "error" in lower and "yt_dlp" in lower:
             msg="No fue posible descargar ese enlace. Puede estar restringido por la plataforma."
+        if isinstance(e,NaturalVoiceError):msg=str(e)
         set_status(j,status="error",progress=0,message=msg[:200])
     finally:
         # Remove both uploaded and downloaded inputs, including incomplete downloads.
-        for pattern in ("source*","voice_*.wav","subtitle_*","caption.txt"):
+        for pattern in ("source*","voice_*","subtitle_*","caption.txt"):
             for input_file in work.glob(pattern):
                 try:
                     if input_file.is_file():input_file.unlink(missing_ok=True)
                 except OSError:pass
 
 @app.get("/api/health")
-def health():return {"status":"ok","service":"ClipForge Web","smart_analysis":True,"max_duration_minutes":60,"max_file_mb":500,"subtitles_available":True,"robot_voice_available":True,"max_clips_per_job":12,"distinct_clips":True,"output_qualities":["720p","1080p"],"default_quality":"720p","framing_modes":["crop","fit","blur"],"zip_export_available":True,"pricing_preview":True,"billing_enabled":False,"build":os.getenv("RENDER_GIT_COMMIT","")[:10]}
+def health():return {"status":"ok","service":"ClipForge Web","smart_analysis":True,"max_duration_minutes":60,"max_file_mb":500,"subtitles_available":True,"robot_voice_available":True,"natural_voice_available":natural_voice_available(),"fps_options":["original","60"],"max_clips_per_job":12,"distinct_clips":True,"output_qualities":["720p","1080p"],"default_quality":"720p","framing_modes":["crop","fit","blur"],"zip_export_available":True,"pricing_preview":True,"billing_enabled":False,"build":os.getenv("RENDER_GIT_COMMIT","")[:10]}
 
 @app.get("/api/trends")
 def trends(region:str="CL"):
@@ -365,6 +376,7 @@ async def create(url:str=Form(""),file:UploadFile|None=File(None),
                  length:int=Form(30),count:int=Form(2),title:str=Form(""),output_quality:str=Form("720"),framing:str=Form("crop"),
                  start:float=Form(-1),smart:bool=Form(False),region:str=Form("CL"),
                  subtitles:bool=Form(False),robot_voice:bool=Form(False),voice_text:str=Form(""),
+                 natural_voice:bool=Form(False),fps:str=Form("original"),
                  rights:bool=Form(False)):
     if not rights:raise HTTPException(400,"Confirma que tienes derechos para utilizar el video.")
     if length not in (15,30,45,60) or not 1 <= count <= 12:raise HTTPException(400,"Elige entre 1 y 12 clips de 15, 30, 45 o 60 segundos.")
@@ -374,6 +386,12 @@ async def create(url:str=Form(""),file:UploadFile|None=File(None),
     if not math.isfinite(start) or start < -1 or start > MAX_DURATION_SECONDS:
         raise HTTPException(400,"El segundo de inicio no es válido.")
     if region not in REGIONS: raise HTTPException(400,"Región no válida.")
+    if fps not in ("original","60"):
+        raise HTTPException(400,"Elige la fluidez original o 60 FPS.")
+    if natural_voice and robot_voice:
+        raise HTTPException(400,"Elige una sola voz.")
+    if natural_voice and not natural_voice_available():
+        raise HTTPException(400,"La voz natural no está disponible todavía.")
     if len(voice_text)>180: raise HTTPException(400,"La narración admite máximo 180 caracteres.")
     if bool(url.strip())==bool(file and file.filename):raise HTTPException(400,"Elige un enlace o un archivo.")
     normalized=normalize_video_url(url) if url.strip() else ""
@@ -404,7 +422,7 @@ async def create(url:str=Form(""),file:UploadFile|None=File(None),
                     f.write(chunk)
             if size<1024:raise HTTPException(400,"Archivo vacío.")
         set_status(j,message="En cola...")
-        threading.Thread(target=render,args=(j,normalized,str(uploaded) if uploaded else None,length,count,title,start,smart,region,output_quality,framing,subtitles,robot_voice,voice_text),daemon=True).start()
+        threading.Thread(target=render,args=(j,normalized,str(uploaded) if uploaded else None,length,count,title,start,smart,region,output_quality,framing,subtitles,robot_voice,voice_text,natural_voice,fps),daemon=True).start()
     except BaseException:
         # Release the reservation even when an async upload is cancelled.
         with mutex:
