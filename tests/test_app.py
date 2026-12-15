@@ -191,3 +191,16 @@ def test_ai_video_owner_only_and_limit(client,monkeypatch):
 def test_ai_video_disabled_without_keys(client,monkeypatch):
     monkeypatch.delenv("REPLICATE_API_TOKEN",raising=False)
     assert client.post("/api/ai-video",json={"prompt":"hola mundo"}).status_code==503
+
+
+@pytest.mark.parametrize("error,expected",[
+    (RuntimeError("ffmpeg failed /tmp/private-file?token=SECRET"),"No se pudo procesar"),
+    (RuntimeError("HTTP 403 token=SECRET"),"La plataforma rechazó"),
+    (subprocess.TimeoutExpired(["ffmpeg","SECRET"],10),"La plataforma no respondió"),
+    (ValueError("El archivo no contiene video."),"El archivo no contiene video."),
+    (media_enhance.NaturalVoiceError("La voz natural no está configurada."),"La voz natural"),
+])
+def test_public_render_error(error,expected):
+    message=main.public_render_error(error)
+    assert message.startswith(expected)
+    assert "SECRET" not in message and "/tmp/" not in message
