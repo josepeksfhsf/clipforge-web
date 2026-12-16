@@ -78,7 +78,14 @@ def _read_session(request,platform):
     except (InvalidToken,ValueError,UnicodeError,TypeError):return None
 
 def _write_session(response,platform,obj):
-    encoded=json.dumps(obj,separators=(",",":"),ensure_ascii=False).encode("utf-8")
+    payload=dict(obj)
+    if platform=="facebook":
+        payload["pages"]=list(payload.get("pages",[]))[:10]
+    encoded=json.dumps(payload,separators=(",",":"),ensure_ascii=False).encode("utf-8")
+    # Multibyte page names and long tokens can still exceed the cookie budget.
+    while platform=="facebook" and len(encoded)>2500 and payload["pages"]:
+        payload["pages"].pop()
+        encoded=json.dumps(payload,separators=(",",":"),ensure_ascii=False).encode("utf-8")
     if len(encoded)>2500:
         raise HTTPException(400,"La sesión supera el tamaño admitido.")
     encrypted=_cipher().encrypt(encoded).decode("ascii")
@@ -192,7 +199,7 @@ def _token_facebook(code):
     pages=[]
     try:
         result=_get("https://graph.facebook.com/"+GRAPH_VERSION+"/me/accounts",
-                  {"fields":"id,name","limit":"25","access_token":token})
+                  {"fields":"id,name","limit":"10","access_token":token})
         pages=[{"id":str(p.get("id") or ""),"name":str(p.get("name") or "")[:65]}
                for p in result.get("data",[]) if p.get("id")]
     except Exception:
@@ -200,7 +207,7 @@ def _token_facebook(code):
     return {"access_token":token,"expires_at":time.time()+max(600,expiry),
             "account_id":str(profile["id"]),
             "display_name":str(profile.get("name","Cuenta Facebook"))[:70],
-            "pages":pages[:25],"account_kind":"facebook"}
+            "pages":pages[:10],"account_kind":"facebook"}
 
 def _renew_tiktok(obj):
     if float(obj.get("expires_at",0))>time.time()+240:

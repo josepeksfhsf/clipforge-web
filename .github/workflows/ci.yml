@@ -1,0 +1,29 @@
+name: Beta regression tests
+on:
+  pull_request:
+  push:
+    branches: [fix/beta-readiness-dec14]
+permissions:
+  contents: read
+concurrency:
+  group: beta-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build production image
+        run: docker build -t clipforge-test .
+      - name: Install test dependencies
+        run: |
+          docker create --name clipforge-test-deps clipforge-test sh -c 'pip install --no-cache-dir pytest httpx'
+          docker start -a clipforge-test-deps
+          test "$(docker inspect -f '{{.State.ExitCode}}' clipforge-test-deps)" = 0
+          docker commit clipforge-test-deps clipforge-test:pytest
+      - name: Run regression suite without network or secrets
+        run: |
+          docker run --rm --network none -v "$PWD/tests:/app/tests:ro" clipforge-test:pytest python -m pytest -q -p no:cacheprovider tests
