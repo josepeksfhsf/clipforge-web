@@ -251,3 +251,17 @@ def test_restore_completed_job_without_inputs(client, tmp_path):
     main._restore_local_jobs()
     assert client.get(f"/api/jobs/{jid}").json()["status"] == "error"
     assert client.get(f"/api/jobs/{jid}/clips/1").status_code == 404
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.youtube.com@127.0.0.1/watch?v=abcdefghijk",
+    "https://user@www.youtube.com/watch?v=abcdefghijk",
+    "https://www.youtube.com:443/watch?v=abcdefghijk",
+    "https://www.youtube.com/watch?v=short",
+    "https://youtu.be/abcdefghijk/extra",
+    "https://www.youtube.com/playlist?list=PL123",
+])
+def test_reject_unsafe_or_non_video_urls(client, url):
+    response = client.post("/api/jobs", data={"rights": "true", "url": url})
+    assert response.status_code == 400
+    assert not main.jobs
