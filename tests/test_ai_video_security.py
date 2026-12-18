@@ -87,3 +87,28 @@ def test_download_never_forwards_replicate_api_token_to_media_cdn(monkeypatch):
     result = ai_video._download("https://replicate.delivery/video.mp4")
 
     assert result[4:8] == b"ftyp"
+
+
+def test_owner_guard_rejects_missing_or_wrong_key_without_provider_access(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "configured-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "correct-owner-secret-32-bytes")
+
+    for supplied in ("", "wrong-owner-secret", "correct-owner-secret-32-byte"):
+        request = SimpleNamespace(headers={"x-clipforge-owner-key": supplied})
+        with pytest.raises(HTTPException) as exc:
+            ai_video._require_owner(request)
+        assert exc.value.status_code == 403
+
+
+def test_owner_guard_fails_closed_when_video_integration_is_unconfigured(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "correct-owner-secret-32-bytes")
+    request = SimpleNamespace(headers={"x-clipforge-owner-key": "correct-owner-secret-32-bytes"})
+
+    with pytest.raises(HTTPException) as exc:
+        ai_video._require_owner(request)
+    assert exc.value.status_code == 503
