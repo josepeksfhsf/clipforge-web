@@ -112,3 +112,12 @@ def test_owner_guard_fails_closed_when_video_integration_is_unconfigured(monkeyp
     with pytest.raises(HTTPException) as exc:
         ai_video._require_owner(request)
     assert exc.value.status_code == 503
+
+
+def test_owner_key_requires_at_least_32_utf8_bytes(monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "configured-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "a" * 31)
+    assert not ai_video.ai_video_available()
+
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "a" * 32)
+    assert ai_video.ai_video_available()
