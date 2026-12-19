@@ -93,7 +93,7 @@ def test_owner_guard_rejects_missing_or_wrong_key_without_provider_access(monkey
     from types import SimpleNamespace
 
     monkeypatch.setenv("REPLICATE_API_TOKEN", "configured-token")
-    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "correct-owner-secret-32-bytes")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "correct-owner-secret-32-bytes!!")
 
     for supplied in ("", "wrong-owner-secret", "correct-owner-secret-32-byte"):
         request = SimpleNamespace(headers={"x-clipforge-owner-key": supplied})
@@ -106,9 +106,18 @@ def test_owner_guard_fails_closed_when_video_integration_is_unconfigured(monkeyp
     from types import SimpleNamespace
 
     monkeypatch.setenv("REPLICATE_API_TOKEN", "")
-    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "correct-owner-secret-32-bytes")
-    request = SimpleNamespace(headers={"x-clipforge-owner-key": "correct-owner-secret-32-bytes"})
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "correct-owner-secret-32-bytes!!")
+    request = SimpleNamespace(headers={"x-clipforge-owner-key": "correct-owner-secret-32-bytes!!"})
 
     with pytest.raises(HTTPException) as exc:
         ai_video._require_owner(request)
     assert exc.value.status_code == 503
+
+
+def test_owner_key_requires_at_least_32_utf8_bytes(monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "configured-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "a" * 31)
+    assert not ai_video.ai_video_available()
+
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "a" * 32)
+    assert ai_video.ai_video_available()
