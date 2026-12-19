@@ -122,3 +122,22 @@ def test_owner_key_requires_at_least_32_utf8_bytes(monkeypatch):
 
     monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "a" * 32)
     assert ai_video.ai_video_available()
+
+
+def test_ai_video_quota_expires_after_rolling_24_hours(monkeypatch):
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT", "1")
+    monkeypatch.setattr(ai_video, "_CALLS", [])
+    clock = [100_000.0]
+    monkeypatch.setattr(ai_video.time, "monotonic", lambda: clock[0])
+
+    first = ai_video._take_slot()
+    assert first == 100_000.0
+    with pytest.raises(HTTPException) as exc:
+        ai_video._take_slot()
+    assert exc.value.status_code == 429
+
+    # The rolling 24-hour window expires the old reservation.
+    clock[0] += 86_400.0
+    second = ai_video._take_slot()
+    assert second == clock[0]
+    assert ai_video._CALLS == [second]
