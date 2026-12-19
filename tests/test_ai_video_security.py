@@ -141,3 +141,14 @@ def test_ai_video_quota_expires_after_rolling_24_hours(monkeypatch):
     second = ai_video._take_slot()
     assert second == clock[0]
     assert ai_video._CALLS == [second]
+
+def test_owner_key_minimum_is_measured_in_utf8_bytes(monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "configured-token")
+
+    # Sixteen two-byte characters meet the 32-byte minimum.
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "é" * 16)
+    assert ai_video.ai_video_available()
+
+    # Fifteen two-byte characters plus one ASCII character are only 31 bytes.
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "é" * 15 + "a")
+    assert not ai_video.ai_video_available()
