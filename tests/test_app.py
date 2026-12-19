@@ -5,6 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from cryptography.fernet import Fernet
 from starlette.responses import Response
@@ -173,14 +174,16 @@ def test_ai_video_owner_only_and_limit(client,monkeypatch):
         calls.append(payload)
         return {"id":"abcdefghij1234","status":"succeeded","output":"https://evil.example/x.mp4"}
     monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
-    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-123")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-1234567890")
     monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
     monkeypatch.setattr(ai_video,"_CALLS",[])
     monkeypatch.setattr(ai_video,"_replicate",fake)
     body={"prompt":"un zorro en la nieve"}
     assert client.post("/api/ai-video",json=body).status_code==403
     assert not calls
-    good={"x-clipforge-owner-key":"clave-larga-de-prueba-123"}
+    # Unauthorized attempts must not consume the only available daily quota.
+    assert ai_video._CALLS == []
+    good={"x-clipforge-owner-key":"clave-larga-de-prueba-1234567890"}
     assert client.post("/api/ai-video",json=body,headers=good).status_code==202
     assert calls[0]["input"]["aspect_ratio"]=="9:16"
     assert client.post("/api/ai-video",json=body,headers=good).status_code==429
@@ -191,6 +194,58 @@ def test_ai_video_owner_only_and_limit(client,monkeypatch):
 def test_ai_video_disabled_without_keys(client,monkeypatch):
     monkeypatch.delenv("REPLICATE_API_TOKEN",raising=False)
     assert client.post("/api/ai-video",json={"prompt":"hola mundo"}).status_code==503
+
+
+def test_ai_video_provider_failure_releases_quota_reservation(client,monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-1234567890")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
+    monkeypatch.setattr(ai_video,"_CALLS",[])
+    calls=[]
+
+    def provider(url,payload=None):
+        calls.append(payload)
+        if len(calls)==1:
+            raise HTTPException(502,"provider unavailable")
+        return {"id":"abcdefghij1234"}
+
+    monkeypatch.setattr(ai_video,"_replicate",provider)
+    headers={"x-clipforge-owner-key":"clave-larga-de-prueba-1234567890"}
+    body={"prompt":"un zorro en la nieve"}
+
+    assert client.post("/api/ai-video",json=body,headers=headers).status_code==502
+    # A failed provider request must not consume the only daily reservation.
+    response=client.post("/api/ai-video",json=body,headers=headers)
+    assert response.status_code==202, response.text
+    assert response.json()["id"]=="abcdefghij1234"
+    assert len(calls)==2
+    assert len(ai_video._CALLS)==1
+
+
+@pytest.mark.parametrize("invalid_result", [{}, {"id": "../invalid"}, {"id": "SHORT"}])
+def test_ai_video_invalid_provider_id_releases_quota_reservation(client, monkeypatch, invalid_result):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "clave-larga-de-prueba-1234567890")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT", "1")
+    monkeypatch.setattr(ai_video, "_CALLS", [])
+    calls = []
+
+    def provider(url, payload=None):
+        calls.append(payload)
+        if len(calls) == 1:
+            return invalid_result
+        return {"id": "abcdefghij1234"}
+
+    monkeypatch.setattr(ai_video, "_replicate", provider)
+    headers = {"x-clipforge-owner-key": "clave-larga-de-prueba-1234567890"}
+    body = {"prompt": "un zorro en la nieve"}
+
+    assert client.post("/api/ai-video", json=body, headers=headers).status_code == 502
+    response = client.post("/api/ai-video", json=body, headers=headers)
+    assert response.status_code == 202, response.text
+    assert response.json()["id"] == "abcdefghij1234"
+    assert len(calls) == 2
+    assert len(ai_video._CALLS) == 1
 
 
 @pytest.mark.parametrize("error,expected",[

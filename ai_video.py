@@ -25,7 +25,7 @@ def _owner_key():
     return os.getenv("CLIPFORGE_OWNER_KEY","").strip()
 
 def ai_video_available():
-    return bool(_token() and len(_owner_key())>=16)
+    return bool(_token() and len(_owner_key().encode("utf-8"))>=32)
 
 def _require_owner(request):
     if not ai_video_available():
@@ -43,6 +43,15 @@ def _take_slot():
         if len(_CALLS)>=limit:
             raise HTTPException(429,"Se alcanzó el límite diario de videos con IA.")
         _CALLS.append(now)
+        return now
+
+def _release_slot(reservation):
+    """Return a quota reservation when the provider did not accept a job."""
+    with _LOCK:
+        try:
+            _CALLS.remove(reservation)
+        except ValueError:
+            pass
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):
@@ -77,8 +86,8 @@ def _download(url):
             raise ValueError("host")
     except ValueError:
         raise HTTPException(502,"La dirección del video no es válida.") from None
+    # replicate.delivery is a separate media host; never forward the API bearer token.
     req=urllib.request.Request(url)
-    req.add_unredirected_header("Authorization","Bearer "+_token())
     if not _DOWNLOAD_SLOT.acquire(blocking=False):
         raise HTTPException(503,"Ya hay una descarga de video IA en curso.")
     try:
@@ -100,11 +109,15 @@ def install_ai_video(app):
         prompt=" ".join(raw.split()) if isinstance(raw,str) else ""
         if not 3<=len(prompt)<=800:
             raise HTTPException(400,"Describe el video con 3 a 800 caracteres.")
-        _take_slot()
-        result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
-        pid=result.get("id")
-        if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
-            raise HTTPException(502,"Replicate no confirmó la generación.")
+        reservation=_take_slot()
+        try:
+            result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
+            pid=result.get("id")
+            if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
+                raise HTTPException(502,"Replicate no confirmó la generación.")
+        except BaseException:
+            _release_slot(reservation)
+            raise
         return {"id":pid}
 
     @app.get("/api/ai-video/{pid}")
