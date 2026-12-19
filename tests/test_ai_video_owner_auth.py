@@ -23,6 +23,13 @@ def client(monkeypatch):
     return TestClient(app)
 
 
+def send(client, method, path, payload=None, headers=None):
+    headers = headers or {}
+    if method == "post":
+        return client.post(path, json=payload, headers=headers)
+    return client.get(path, headers=headers)
+
+
 @pytest.mark.parametrize(
     ("method", "path", "payload"),
     [
@@ -36,7 +43,7 @@ def test_ai_video_routes_reject_missing_or_wrong_owner_key(
     client, owner_key, method, path, payload
 ):
     headers = {} if owner_key is None else {"x-clipforge-owner-key": owner_key}
-    response = getattr(client, method)(path, json=payload, headers=headers)
+    response = send(client, method, path, payload, headers)
     assert response.status_code == 403
 
 
@@ -52,5 +59,5 @@ def test_ai_video_routes_fail_closed_when_provider_or_owner_is_unconfigured(
     client, monkeypatch, method, path, payload
 ):
     monkeypatch.delenv("CLIPFORGE_OWNER_KEY")
-    response = getattr(client, method)(path, json=payload)
+    response = send(client, method, path, payload)
     assert response.status_code == 503
