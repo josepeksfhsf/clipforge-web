@@ -181,6 +181,8 @@ def test_ai_video_owner_only_and_limit(client,monkeypatch):
     body={"prompt":"un zorro en la nieve"}
     assert client.post("/api/ai-video",json=body).status_code==403
     assert not calls
+    # Unauthorized attempts must not consume the only available daily quota.
+    assert ai_video._CALLS == []
     good={"x-clipforge-owner-key":"clave-larga-de-prueba-1234567890"}
     assert client.post("/api/ai-video",json=body,headers=good).status_code==202
     assert calls[0]["input"]["aspect_ratio"]=="9:16"
