@@ -67,3 +67,16 @@ def test_upload_guard_allows_exact_configured_request_limit_and_releases_slot():
     assert downstream_called is True
     assert main.incoming_slots.acquire(blocking=False) is True
     main.incoming_slots.release()
+
+
+def test_upload_guard_releases_slot_when_downstream_raises():
+    request = make_upload_request(main.MAX_BYTES + 1024 * 1024)
+
+    async def call_next(_request):
+        raise RuntimeError("downstream failed")
+
+    with pytest.raises(RuntimeError, match="downstream failed"):
+        asyncio.run(main.reject_oversized_upload(request, call_next))
+
+    assert main.incoming_slots.acquire(blocking=False) is True
+    main.incoming_slots.release()
