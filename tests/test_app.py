@@ -220,6 +220,32 @@ def test_ai_video_provider_failure_releases_quota_reservation(client,monkeypatch
     assert len(ai_video._CALLS)==1
 
 
+@pytest.mark.parametrize("invalid_result", [{}, {"id": "../invalid"}, {"id": "SHORT"}])
+def test_ai_video_invalid_provider_id_releases_quota_reservation(client, monkeypatch, invalid_result):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "clave-larga-de-prueba-1234567890")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT", "1")
+    monkeypatch.setattr(ai_video, "_CALLS", [])
+    calls = []
+
+    def provider(url, payload=None):
+        calls.append(payload)
+        if len(calls) == 1:
+            return invalid_result
+        return {"id": "abcdefghij1234"}
+
+    monkeypatch.setattr(ai_video, "_replicate", provider)
+    headers = {"x-clipforge-owner-key": "clave-larga-de-prueba-1234567890"}
+    body = {"prompt": "un zorro en la nieve"}
+
+    assert client.post("/api/ai-video", json=body, headers=headers).status_code == 502
+    response = client.post("/api/ai-video", json=body, headers=headers)
+    assert response.status_code == 202, response.text
+    assert response.json()["id"] == "abcdefghij1234"
+    assert len(calls) == 2
+    assert len(ai_video._CALLS) == 1
+
+
 @pytest.mark.parametrize("error,expected",[
     (RuntimeError("ffmpeg failed /tmp/private-file?token=SECRET"),"No se pudo procesar"),
     (RuntimeError("ERROR: Private video. Sign in if granted access. SECRET"),"La plataforma exige"),
