@@ -121,3 +121,16 @@ def test_owner_key_requires_at_least_32_utf8_bytes(monkeypatch):
 
     monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "a" * 32)
     assert ai_video.ai_video_available()
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("é" * 15, False),  # 30 UTF-8 bytes: below the minimum.
+        ("é" * 16, True),   # 32 UTF-8 bytes: exactly the minimum.
+    ],
+)
+def test_owner_key_minimum_counts_utf8_bytes_not_characters(monkeypatch, key, expected):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "configured-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", key)
+    assert ai_video.ai_video_available() is expected
