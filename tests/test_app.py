@@ -209,6 +209,26 @@ def test_ai_video_provider_failure_refunds_daily_quota(client,monkeypatch):
     assert succeeded.json()=={"id":"abcdefghij1234"}
     assert len(attempts)==2
 
+def test_ai_video_keeps_quota_when_provider_outcome_is_unknown(client,monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-1234567890")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
+    monkeypatch.setattr(ai_video,"_CALLS",[])
+    attempts=[]
+    def ambiguous(url,payload=None):
+        attempts.append(payload)
+        raise ai_video._ProviderOutcomeUnknown()
+    monkeypatch.setattr(ai_video,"_replicate",ambiguous)
+    headers={"x-clipforge-owner-key":"clave-larga-de-prueba-1234567890"}
+    body={"prompt":"un zorro en la nieve"}
+
+    uncertain=client.post("/api/ai-video",json=body,headers=headers)
+    assert uncertain.status_code==502
+    blocked=client.post("/api/ai-video",json=body,headers=headers)
+    assert blocked.status_code==429
+    assert len(attempts)==1
+
+
 def test_ai_video_disabled_without_keys(client,monkeypatch):
     monkeypatch.delenv("REPLICATE_API_TOKEN",raising=False)
     assert client.post("/api/ai-video",json={"prompt":"hola mundo"}).status_code==503
