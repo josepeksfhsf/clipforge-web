@@ -61,6 +61,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 _OPENER=urllib.request.build_opener(_NoRedirect())
 
+class _ProviderOutcomeUnknown(HTTPException):
+    """The request may have reached Replicate; keep its quota reservation."""
+    def __init__(self):
+        super().__init__(502,"Replicate no confirmó el resultado. Comprueba el historial antes de reintentar.")
+
+
 def _replicate(url,payload=None):
     req=urllib.request.Request(url,data=None if payload is None else json.dumps(payload).encode("utf-8"),
         headers={"Content-Type":"application/json","Accept":"application/json"},
@@ -72,7 +78,9 @@ def _replicate(url,payload=None):
         if not isinstance(result,dict):raise ValueError("invalid response")
         return result
     except (OSError,ValueError):
-        raise HTTPException(502,"Replicate no respondió bien. Revisa la configuración y el saldo.") from None
+        # A timeout, reset, or malformed response can happen after the provider
+        # accepted and billed the prediction. Do not refund this reservation.
+        raise _ProviderOutcomeUnknown() from None
 
 def _prediction(pid):
     if not re.fullmatch(r"[a-z0-9]{10,64}",pid):
@@ -114,7 +122,10 @@ def install_ai_video(app):
         reservation=_take_slot()
         try:
             result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
+        except _ProviderOutcomeUnknown:
+            raise
         except Exception:
+            # Explicit local/provider rejection: safe to return this reservation.
             _release_slot(reservation)
             raise
         pid=result.get("id")
