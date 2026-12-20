@@ -121,3 +121,27 @@ def test_owner_key_requires_at_least_32_utf8_bytes(monkeypatch):
 
     monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "a" * 32)
     assert ai_video.ai_video_available()
+
+
+def test_quota_refund_is_bound_to_its_own_reservation(monkeypatch):
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT", "2")
+    monkeypatch.setattr(ai_video, "_CALLS", [])
+    monkeypatch.setattr(ai_video.time, "monotonic", lambda: 20_000.0)
+
+    first = ai_video._take_slot()
+    second = ai_video._take_slot()
+
+    assert ai_video._release_slot(first) is True
+    replacement = ai_video._take_slot()
+
+    # A repeated/stale refund must not release the other active reservation.
+    assert ai_video._release_slot(first) is False
+    assert len(ai_video._CALLS) == 2
+
+    with pytest.raises(HTTPException) as exc:
+        ai_video._take_slot()
+    assert exc.value.status_code == 429
+
+    assert ai_video._release_slot(second) is True
+    assert ai_video._release_slot(replacement) is True
+    assert ai_video._CALLS == []
