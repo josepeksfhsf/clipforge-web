@@ -63,7 +63,6 @@ def test_download_rejects_untrusted_destinations_before_network(monkeypatch, url
     assert exc.value.status_code == 502
 
 
-
 def test_download_never_forwards_replicate_api_token_to_media_cdn(monkeypatch):
     class FakeReply:
         def __enter__(self):
@@ -78,6 +77,15 @@ def test_download_never_forwards_replicate_api_token_to_media_cdn(monkeypatch):
     class InspectingOpener:
         def open(self, request, timeout):
             assert request.full_url == "https://replicate.delivery/video.mp4"
+            # urllib stores add_unredirected_header() separately from normal headers.
+            all_headers = {
+                key.lower(): value
+                for key, value in (
+                    list(request.header_items())
+                    + list(request.unredirected_hdrs.items())
+                )
+            }
+            assert "authorization" not in all_headers
             assert request.get_header("Authorization") is None
             return FakeReply()
 
