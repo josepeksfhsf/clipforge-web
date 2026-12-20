@@ -188,6 +188,47 @@ def test_ai_video_owner_only_and_limit(client,monkeypatch):
     assert client.get("/api/ai-video/abcdefghij1234",headers=good).json()=={"status":"done"}
     assert client.get("/api/ai-video/abcdefghij1234/file",headers=good).status_code==502
 
+def test_ai_video_provider_failure_refunds_daily_quota(client,monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-1234567890")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
+    monkeypatch.setattr(ai_video,"_CALLS",[])
+    attempts=[]
+    def fake(url,payload=None):
+        attempts.append(payload)
+        if len(attempts)==1:
+            raise ai_video.HTTPException(502,"Replicate no respondió bien.")
+        return {"id":"abcdefghij1234"}
+    monkeypatch.setattr(ai_video,"_replicate",fake)
+    headers={"x-clipforge-owner-key":"clave-larga-de-prueba-1234567890"}
+    body={"prompt":"un zorro en la nieve"}
+    failed=client.post("/api/ai-video",json=body,headers=headers)
+    assert failed.status_code==502
+    succeeded=client.post("/api/ai-video",json=body,headers=headers)
+    assert succeeded.status_code==202
+    assert succeeded.json()=={"id":"abcdefghij1234"}
+    assert len(attempts)==2
+
+def test_ai_video_keeps_quota_when_provider_outcome_is_unknown(client,monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-1234567890")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
+    monkeypatch.setattr(ai_video,"_CALLS",[])
+    attempts=[]
+    def ambiguous(url,payload=None):
+        attempts.append(payload)
+        raise ai_video._ProviderOutcomeUnknown()
+    monkeypatch.setattr(ai_video,"_replicate",ambiguous)
+    headers={"x-clipforge-owner-key":"clave-larga-de-prueba-1234567890"}
+    body={"prompt":"un zorro en la nieve"}
+
+    uncertain=client.post("/api/ai-video",json=body,headers=headers)
+    assert uncertain.status_code==502
+    blocked=client.post("/api/ai-video",json=body,headers=headers)
+    assert blocked.status_code==429
+    assert len(attempts)==1
+
+
 def test_ai_video_disabled_without_keys(client,monkeypatch):
     monkeypatch.delenv("REPLICATE_API_TOKEN",raising=False)
     assert client.post("/api/ai-video",json={"prompt":"hola mundo"}).status_code==503
@@ -265,3 +306,25 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+def test_ai_video_keeps_quota_when_provider_response_is_unusable(client,monkeypatch):
+    # The provider may have accepted/billed the prediction even if its response
+    # is malformed; keep the reservation rather than granting a free retry.
+    monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-1234567890")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
+    monkeypatch.setattr(ai_video,"_CALLS",[])
+    calls=[]
+    def fake(url,payload=None):
+        calls.append(payload)
+        return {"id":"not a valid prediction id"}
+    monkeypatch.setattr(ai_video,"_replicate",fake)
+    headers={"x-clipforge-owner-key":"clave-larga-de-prueba-1234567890"}
+    body={"prompt":"un zorro en la nieve"}
+
+    uncertain=client.post("/api/ai-video",json=body,headers=headers)
+    assert uncertain.status_code==502
+    blocked=client.post("/api/ai-video",json=body,headers=headers)
+    assert blocked.status_code==429
+    assert len(calls)==1

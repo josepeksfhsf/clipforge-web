@@ -37,18 +37,35 @@ def _require_owner(request):
 def _take_slot():
     try:limit=max(0,min(1000,int(os.getenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","20"))))
     except ValueError:limit=20
+    reservation=object()
     with _LOCK:
         now=time.monotonic()
-        _CALLS[:]=[t for t in _CALLS if now-t<86400]
+        _CALLS[:]=[(created,token) for created,token in _CALLS if now-created<86400]
         if len(_CALLS)>=limit:
             raise HTTPException(429,"Se alcanzó el límite diario de videos con IA.")
-        _CALLS.append(now)
+        _CALLS.append((now,reservation))
+    return reservation
+
+def _release_slot(reservation):
+    """Return a quota reservation only when prediction creation failed."""
+    with _LOCK:
+        for index,(_,token) in enumerate(_CALLS):
+            if token is reservation:
+                _CALLS.pop(index)
+                return True
+    return False
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):
         return None
 
 _OPENER=urllib.request.build_opener(_NoRedirect())
+
+class _ProviderOutcomeUnknown(HTTPException):
+    """The request may have reached Replicate; keep its quota reservation."""
+    def __init__(self):
+        super().__init__(502,"Replicate no confirmó el resultado. Comprueba el historial antes de reintentar.")
+
 
 def _replicate(url,payload=None):
     req=urllib.request.Request(url,data=None if payload is None else json.dumps(payload).encode("utf-8"),
@@ -61,7 +78,9 @@ def _replicate(url,payload=None):
         if not isinstance(result,dict):raise ValueError("invalid response")
         return result
     except (OSError,ValueError):
-        raise HTTPException(502,"Replicate no respondió bien. Revisa la configuración y el saldo.") from None
+        # A timeout, reset, or malformed response can happen after the provider
+        # accepted and billed the prediction. Do not refund this reservation.
+        raise _ProviderOutcomeUnknown() from None
 
 def _prediction(pid):
     if not re.fullmatch(r"[a-z0-9]{10,64}",pid):
@@ -100,8 +119,15 @@ def install_ai_video(app):
         prompt=" ".join(raw.split()) if isinstance(raw,str) else ""
         if not 3<=len(prompt)<=800:
             raise HTTPException(400,"Describe el video con 3 a 800 caracteres.")
-        _take_slot()
-        result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
+        reservation=_take_slot()
+        try:
+            result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
+        except _ProviderOutcomeUnknown:
+            raise
+        except Exception:
+            # Explicit local/provider rejection: safe to return this reservation.
+            _release_slot(reservation)
+            raise
         pid=result.get("id")
         if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
             raise HTTPException(502,"Replicate no confirmó la generación.")
