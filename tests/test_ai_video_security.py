@@ -72,7 +72,7 @@ def test_download_never_forwards_replicate_api_token_to_media_cdn(monkeypatch):
             return False
 
         def read(self, limit):
-            return b"\\x00\\x00\\x00\\x00ftypisom"
+            return b"\x00\x00\x00\x00ftypisom"
 
     class InspectingOpener:
         def open(self, request, timeout):
