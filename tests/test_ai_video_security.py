@@ -63,7 +63,6 @@ def test_download_rejects_untrusted_destinations_before_network(monkeypatch, url
     assert exc.value.status_code == 502
 
 
-
 def test_download_never_forwards_replicate_api_token_to_media_cdn(monkeypatch):
     class FakeReply:
         def __enter__(self):
@@ -78,6 +77,15 @@ def test_download_never_forwards_replicate_api_token_to_media_cdn(monkeypatch):
     class InspectingOpener:
         def open(self, request, timeout):
             assert request.full_url == "https://replicate.delivery/video.mp4"
+            # urllib stores add_unredirected_header() separately from normal headers.
+            all_headers = {
+                key.lower(): value
+                for key, value in (
+                    list(request.header_items())
+                    + list(request.unredirected_hdrs.items())
+                )
+            }
+            assert "authorization" not in all_headers
             assert request.get_header("Authorization") is None
             return FakeReply()
 
@@ -121,3 +129,14 @@ def test_owner_key_requires_at_least_32_utf8_bytes(monkeypatch):
 
     monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "a" * 32)
     assert ai_video.ai_video_available()
+
+
+@pytest.mark.parametrize(("key", "available"), [
+    ("é" * 15, False),  # 15 characters, 30 UTF-8 bytes
+    ("é" * 16, True),   # 16 characters, exactly 32 UTF-8 bytes
+])
+def test_owner_key_minimum_is_measured_in_utf8_bytes(monkeypatch, key, available):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "configured-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", key)
+
+    assert ai_video.ai_video_available() is available
