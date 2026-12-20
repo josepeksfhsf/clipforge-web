@@ -72,7 +72,7 @@ def test_download_never_forwards_replicate_api_token_to_media_cdn(monkeypatch):
             return False
 
         def read(self, limit):
-            return b"\x00\x00\x00\x00ftypisom"
+            return b"\\x00\\x00\\x00\\x00ftypisom"
 
     class InspectingOpener:
         def open(self, request, timeout):
@@ -129,3 +129,14 @@ def test_owner_key_requires_at_least_32_utf8_bytes(monkeypatch):
 
     monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "a" * 32)
     assert ai_video.ai_video_available()
+
+
+@pytest.mark.parametrize(("key", "available"), [
+    ("é" * 15, False),  # 15 characters, 30 UTF-8 bytes
+    ("é" * 16, True),   # 16 characters, exactly 32 UTF-8 bytes
+])
+def test_owner_key_minimum_is_measured_in_utf8_bytes(monkeypatch, key, available):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "configured-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", key)
+
+    assert ai_video.ai_video_available() is available
