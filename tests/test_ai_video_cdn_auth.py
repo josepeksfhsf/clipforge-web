@@ -40,3 +40,30 @@ def test_replicate_cdn_opener_rejects_redirects():
         "https://attacker.example/collect",
     )
     assert redirected is None
+
+
+def test_replicate_api_request_keeps_bearer_on_api_origin(monkeypatch):
+    """The credential remains on the trusted API request, not media downloads."""
+    class FakeReply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, limit):
+            return b'{"status":"succeeded"}'
+
+    class InspectingOpener:
+        def open(self, request, timeout):
+            assert request.full_url == "https://api.replicate.com/v1/predictions/testprediction123"
+            assert request.get_header("Authorization") == "Bearer test-api-token"
+            return FakeReply()
+
+    monkeypatch.setattr(ai_video, "_token", lambda: "test-api-token")
+    monkeypatch.setattr(ai_video, "_OPENER", InspectingOpener())
+
+    result = ai_video._replicate(
+        "https://api.replicate.com/v1/predictions/testprediction123"
+    )
+    assert result == {"status": "succeeded"}
