@@ -64,7 +64,7 @@ def test_upload_with_valid_content_length_reaches_next_middleware(content_length
         "scheme": "http",
         "path": "/api/jobs",
         "raw_path": b"/api/jobs",
-        "query_string": "",
+        "query_string": b"",
         "headers": [(b"content-length", content_length.encode("ascii"))],
         "server": ("testserver", 80),
         "client": ("testclient", 12345),
