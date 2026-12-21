@@ -89,3 +89,33 @@ def test_download_rejects_untrusted_cdn_urls(monkeypatch):
         with pytest.raises(HTTPException) as error:
             ai_video._download(url)
         assert error.value.status_code == 502
+
+
+def test_download_caps_read_and_rejects_oversized_mp4(monkeypatch):
+    """The media response is bounded before its MP4 signature is accepted."""
+    import pytest
+    from fastapi import HTTPException
+
+    class OversizedReply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, limit):
+            assert limit == 13
+            return b"\\x00\\x00\\x00\\x00ftyp" + b"12345"
+
+    class InspectingOpener:
+        def open(self, request, timeout):
+            assert request.full_url == "https://replicate.delivery/video.mp4"
+            assert request.get_header("Authorization") is None
+            return OversizedReply()
+
+    monkeypatch.setattr(ai_video, "MAX_VIDEO_BYTES", 12)
+    monkeypatch.setattr(ai_video, "_OPENER", InspectingOpener())
+
+    with pytest.raises(HTTPException) as error:
+        ai_video._download("https://replicate.delivery/video.mp4")
+    assert error.value.status_code == 502
