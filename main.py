@@ -102,7 +102,16 @@ threading.Thread(target=_cleanup_loop,daemon=True).start()
 
 @app.middleware("http")
 async def reject_oversized_upload(request,call_next):
-    if request.method!="POST" or request.url.path.rstrip("/")!="/api/jobs":
+    path=request.url.path.rstrip("/")
+    if request.method=="POST" and path=="/api/ai-video":
+        size=request.headers.get("content-length","")
+        # Bound JSON before FastAPI parses it; this endpoint only needs a short prompt.
+        if not size.isascii() or not size.isdigit() or len(size)>20:
+            return JSONResponse({"detail":"La solicitud requiere Content-Length válido."},status_code=411)
+        if int(size)>16*1024:
+            return JSONResponse({"detail":"La solicitud de video IA supera el límite de 16 KiB."},status_code=413)
+        return await call_next(request)
+    if request.method!="POST" or path!="/api/jobs":
         return await call_next(request)
     size=request.headers.get("content-length","")
     # Require a known request size for this beta; reject chunked uploads before parsing.
