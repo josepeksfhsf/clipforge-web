@@ -392,3 +392,30 @@ def test_ai_video_http_5xx_keeps_daily_quota(client,monkeypatch):
     blocked=client.post("/api/ai-video",json=body,headers=headers)
     assert blocked.status_code==429
     assert len(attempts)==1
+
+def test_ai_video_quota_reservation_is_atomic_under_concurrency(monkeypatch):
+    # Concurrent callers must never reserve more than the configured daily cap.
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT", "3")
+    monkeypatch.setattr(ai_video, "_CALLS", [])
+
+    def reserve():
+        try:
+            return ai_video._take_slot()
+        except ai_video.HTTPException as exc:
+            assert exc.status_code == 429
+            return None
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        reservations = list(pool.map(lambda _: reserve(), range(12)))
+
+    accepted = [reservation for reservation in reservations if reservation is not None]
+    assert len(accepted) == 3
+    assert len(ai_video._CALLS) == 3
+
+    # Releasing one reservation creates exactly one slot, not an extra slot.
+    assert ai_video._release_slot(accepted[0]) is True
+    replacement = ai_video._take_slot()
+    assert replacement is not None
+    assert len(ai_video._CALLS) == 3
+    assert ai_video._release_slot(accepted[0]) is False
+    assert len(ai_video._CALLS) == 3
