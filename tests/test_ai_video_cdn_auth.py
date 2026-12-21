@@ -67,3 +67,24 @@ def test_replicate_api_request_keeps_bearer_on_api_origin(monkeypatch):
         "https://api.replicate.com/v1/predictions/testprediction123"
     )
     assert result == {"status": "succeeded"}
+
+def test_download_rejects_untrusted_cdn_urls(monkeypatch):
+    """Reject lookalike hosts and URL tricks before opening a network connection."""
+    import pytest
+    from fastapi import HTTPException
+
+    class UnexpectedOpener:
+        def open(self, request, timeout):
+            pytest.fail("Untrusted CDN URL reached the network opener")
+
+    monkeypatch.setattr(ai_video, "_OPENER", UnexpectedOpener())
+    for url in (
+        "http://replicate.delivery/video.mp4",
+        "https://replicate.delivery.evil.example/video.mp4",
+        "https://evilreplicate.delivery/video.mp4",
+        "https://user@replicate.delivery/video.mp4",
+        "https://replicate.delivery:443/video.mp4",
+    ):
+        with pytest.raises(HTTPException) as error:
+            ai_video._download(url)
+        assert error.value.status_code == 502
