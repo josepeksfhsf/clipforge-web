@@ -57,7 +57,11 @@ def _replicate(url,payload=None):
     req.add_unredirected_header("Authorization","Bearer "+_token())
     try:
         with _OPENER.open(req,timeout=30) as reply:
-            result=json.loads(reply.read(1024*1024+1))
+            raw=reply.read(1024*1024+1)
+        # Bound provider-controlled JSON before parsing it; the extra byte detects overflow.
+        if len(raw)>1024*1024:
+            raise ValueError("response too large")
+        result=json.loads(raw)
         if not isinstance(result,dict):raise ValueError("invalid response")
         return result
     except (OSError,ValueError):
