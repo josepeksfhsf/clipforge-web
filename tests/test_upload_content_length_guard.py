@@ -1,0 +1,49 @@
+"""Regression tests for rejecting uploads without a trustworthy Content-Length."""
+import asyncio
+
+import pytest
+from starlette.requests import Request
+from starlette.responses import Response
+
+import main
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        [],
+        [(b"content-length", b"chunked")],
+        [(b"content-length", b"9" * 21)],
+        [(b"content-length", "１２".encode("utf-8"))],
+    ],
+)
+def test_upload_without_valid_content_length_is_rejected_before_body_parse(headers):
+    called = False
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/jobs",
+        "raw_path": b"/api/jobs",
+        "query_string": b"",
+        "headers": headers,
+        "server": ("testserver", 80),
+        "client": ("testclient", 12345),
+    }
+    request = Request(scope, receive=receive)
+
+    async def call_next(_request):
+        nonlocal called
+        called = True
+        return Response("unexpected", status_code=200)
+
+    response = asyncio.run(main.reject_oversized_upload(request, call_next))
+
+    assert response.status_code == 411
+    assert not called
