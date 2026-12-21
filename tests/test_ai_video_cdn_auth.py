@@ -105,7 +105,7 @@ def test_download_caps_read_and_rejects_oversized_mp4(monkeypatch):
 
         def read(self, limit):
             assert limit == 13
-            return b"\\x00\\x00\\x00\\x00ftyp" + b"12345"
+            return b"\x00\x00\x00\x00ftyp" + b"12345"
 
     class InspectingOpener:
         def open(self, request, timeout):
