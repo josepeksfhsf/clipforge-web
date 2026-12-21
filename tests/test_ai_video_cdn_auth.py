@@ -17,6 +17,7 @@ def test_download_does_not_forward_replicate_bearer_to_cdn(monkeypatch):
         def open(self, request, timeout):
             assert request.full_url == "https://replicate.delivery/video.mp4"
             assert request.get_header("Authorization") is None
+            assert "Authorization" not in request.unredirected_hdrs
             return FakeReply()
 
     monkeypatch.setattr(ai_video, "_token", lambda: "test-secret-that-must-not-leak")
