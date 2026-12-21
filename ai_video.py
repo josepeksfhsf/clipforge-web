@@ -5,6 +5,7 @@ import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -77,6 +78,13 @@ def _replicate(url,payload=None):
             result=json.loads(reply.read(1024*1024+1))
         if not isinstance(result,dict):raise ValueError("invalid response")
         return result
+    except urllib.error.HTTPError as exc:
+        # A 4xx response is an explicit rejection: Replicate did not create a
+        # prediction, so the caller may safely refund the reservation.
+        if 400 <= exc.code < 500:
+            raise HTTPException(502,"Replicate rechazó la solicitud.") from None
+        # A 5xx response may follow accepted work; keep the reservation.
+        raise _ProviderOutcomeUnknown() from None
     except (OSError,ValueError):
         # A timeout, reset, or malformed response can happen after the provider
         # accepted and billed the prediction. Do not refund this reservation.

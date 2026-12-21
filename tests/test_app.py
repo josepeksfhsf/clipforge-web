@@ -209,6 +209,41 @@ def test_ai_video_provider_failure_refunds_daily_quota(client,monkeypatch):
     assert succeeded.json()=={"id":"abcdefghij1234"}
     assert len(attempts)==2
 
+def test_ai_video_http_4xx_rejection_refunds_daily_quota(client,monkeypatch):
+    # A provider 4xx is an explicit rejection, unlike a timeout or 5xx.
+    import io
+    import urllib.error
+
+    monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-1234567890")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
+    monkeypatch.setattr(ai_video,"_CALLS",[])
+    attempts=[]
+
+    class Reply:
+        def __enter__(self): return self
+        def __exit__(self,*args): return False
+        def read(self,limit): return b'{"id":"abcdefghij1234"}'
+
+    class Opener:
+        def open(self,request,timeout):
+            attempts.append(request.full_url)
+            if len(attempts)==1:
+                raise urllib.error.HTTPError(request.full_url,400,"Bad request",{},io.BytesIO(b"{}"))
+            return Reply()
+
+    monkeypatch.setattr(ai_video,"_OPENER",Opener())
+    headers={"x-clipforge-owner-key":"clave-larga-de-prueba-1234567890"}
+    body={"prompt":"un zorro en la nieve"}
+
+    rejected=client.post("/api/ai-video",json=body,headers=headers)
+    assert rejected.status_code==502
+    accepted=client.post("/api/ai-video",json=body,headers=headers)
+    assert accepted.status_code==202
+    assert accepted.json()=={"id":"abcdefghij1234"}
+    assert len(attempts)==2
+
+
 def test_ai_video_keeps_quota_when_provider_outcome_is_unknown(client,monkeypatch):
     monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
     monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-1234567890")
