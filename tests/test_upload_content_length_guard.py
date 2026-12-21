@@ -47,3 +47,36 @@ def test_upload_without_valid_content_length_is_rejected_before_body_parse(heade
 
     assert response.status_code == 411
     assert not called
+
+
+@pytest.mark.parametrize("content_length", ["0", "123", "500000000"])
+def test_upload_with_valid_content_length_reaches_next_middleware(content_length):
+    called = False
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/jobs",
+        "raw_path": b"/api/jobs",
+        "query_string": "",
+        "headers": [(b"content-length", content_length.encode("ascii"))],
+        "server": ("testserver", 80),
+        "client": ("testclient", 12345),
+    }
+    request = Request(scope, receive=receive)
+
+    async def call_next(_request):
+        nonlocal called
+        called = True
+        return Response("accepted by guard", status_code=200)
+
+    response = asyncio.run(main.reject_oversized_upload(request, call_next))
+
+    assert response.status_code == 200
+    assert called
