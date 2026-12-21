@@ -363,3 +363,32 @@ def test_ai_video_keeps_quota_when_provider_response_is_unusable(client,monkeypa
     blocked=client.post("/api/ai-video",json=body,headers=headers)
     assert blocked.status_code==429
     assert len(calls)==1
+
+def test_ai_video_http_5xx_keeps_daily_quota(client,monkeypatch):
+    # A 5xx can be returned after the provider accepted the prediction.
+    # Keep the reservation and prevent a potentially billable duplicate retry.
+    import io
+    import urllib.error
+
+    monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-1234567890")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
+    monkeypatch.setattr(ai_video,"_CALLS",[])
+    attempts=[]
+
+    class Opener:
+        def open(self,request,timeout):
+            attempts.append(request.full_url)
+            raise urllib.error.HTTPError(
+                request.full_url,500,"Internal server error",{},io.BytesIO(b"{}")
+            )
+
+    monkeypatch.setattr(ai_video,"_OPENER",Opener())
+    headers={"x-clipforge-owner-key":"clave-larga-de-prueba-1234567890"}
+    body={"prompt":"un zorro en la nieve"}
+
+    uncertain=client.post("/api/ai-video",json=body,headers=headers)
+    assert uncertain.status_code==502
+    blocked=client.post("/api/ai-video",json=body,headers=headers)
+    assert blocked.status_code==429
+    assert len(attempts)==1
