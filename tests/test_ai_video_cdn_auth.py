@@ -24,3 +24,19 @@ def test_download_does_not_forward_replicate_bearer_to_cdn(monkeypatch):
 
     data = ai_video._download("https://replicate.delivery/video.mp4")
     assert data[4:8] == b"ftyp"
+
+
+def test_replicate_cdn_opener_rejects_redirects():
+    """A CDN redirect must not move the download to an untrusted origin."""
+    from urllib.request import Request
+
+    handler = ai_video._NoRedirect()
+    redirected = handler.redirect_request(
+        Request("https://replicate.delivery/video.mp4"),
+        None,
+        302,
+        "Found",
+        {},
+        "https://attacker.example/collect",
+    )
+    assert redirected is None
