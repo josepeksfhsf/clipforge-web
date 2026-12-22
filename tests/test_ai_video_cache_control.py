@@ -50,3 +50,22 @@ def test_ai_video_file_is_private_and_not_cached(monkeypatch):
     assert response.content == mp4
     assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_ai_video_creation_response_is_private_and_not_cached(monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "test-token-not-used")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "owner-test-key-0123456789")
+    monkeypatch.setattr(ai_video, "_take_slot", lambda: None)
+    monkeypatch.setattr(ai_video, "_replicate", lambda *_args: {"id": "abcdefghij"})
+    app = FastAPI()
+    ai_video.install_ai_video(app)
+
+    response = TestClient(app).post(
+        "/api/ai-video",
+        json={"prompt": "A cinematic landscape at sunset"},
+        headers={"x-clipforge-owner-key": "owner-test-key-0123456789"},
+    )
+
+    assert response.status_code == 202
+    assert response.json() == {"id": "abcdefghij"}
+    assert response.headers["cache-control"] == "private, no-store"
