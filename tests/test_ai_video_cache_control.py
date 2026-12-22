@@ -133,3 +133,31 @@ def test_ai_video_status_and_file_reject_wrong_owner_before_provider(monkeypatch
     assert status.status_code == 403
     assert file_response.status_code == 403
     assert calls == {"prediction": 0, "download": 0}
+
+
+
+def test_ai_video_rejects_owner_key_shorter_than_32_utf8_bytes(monkeypatch):
+    calls = {"quota": 0, "provider": 0}
+
+    def unexpected_quota():
+        calls["quota"] += 1
+        raise AssertionError("invalid owner configuration must not consume quota")
+
+    def unexpected_provider(*_args):
+        calls["provider"] += 1
+        raise AssertionError("invalid owner configuration must not call Replicate")
+
+    monkeypatch.setattr(ai_video, "_take_slot", unexpected_quota)
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+    client = _client(monkeypatch)
+    short_key = "x" * 31
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", short_key)
+
+    response = client.post(
+        "/api/ai-video",
+        json={"prompt": "A cinematic landscape at sunset"},
+        headers={"x-clipforge-owner-key": short_key},
+    )
+
+    assert response.status_code == 503
+    assert calls == {"quota": 0, "provider": 0}
