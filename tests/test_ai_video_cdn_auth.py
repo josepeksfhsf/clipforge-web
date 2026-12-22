@@ -140,7 +140,7 @@ def test_prediction_rejects_valid_looking_id_not_created_by_this_app(monkeypatch
     import pytest
     from fastapi import HTTPException
 
-    monkeypatch.setattr(ai_video, "_PREDICTIONS", set())
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {})
     class UnexpectedReplicateCall:
         def __call__(self, *args, **kwargs):
             pytest.fail("Unregistered prediction ID must not reach Replicate")
@@ -152,6 +152,36 @@ def test_prediction_rejects_valid_looking_id_not_created_by_this_app(monkeypatch
 
 
 def test_prediction_allows_id_registered_after_create(monkeypatch):
-    monkeypatch.setattr(ai_video, "_PREDICTIONS", {"abcdefghij1234"})
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {"abcdefghij1234": ai_video.time.time()})
     monkeypatch.setattr(ai_video, "_replicate", lambda url: {"status": "succeeded"})
     assert ai_video._prediction("abcdefghij1234") == {"status": "succeeded"}
+
+
+def test_prediction_expires_old_registered_id_without_calling_provider(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {
+        "abcdefghij1234": ai_video.time.time() - ai_video._PREDICTION_TTL_SECONDS - 1
+    })
+    class UnexpectedReplicateCall:
+        def __call__(self, *args, **kwargs):
+            pytest.fail("Expired prediction ID must not reach Replicate")
+    monkeypatch.setattr(ai_video, "_replicate", UnexpectedReplicateCall())
+
+    with pytest.raises(HTTPException) as error:
+        ai_video._prediction("abcdefghij1234")
+    assert error.value.status_code == 404
+    assert "abcdefghij1234" not in ai_video._PREDICTIONS
+
+
+def test_prediction_registration_prunes_expired_entries(monkeypatch):
+    now = ai_video.time.time()
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {
+        "expiredid123": now - ai_video._PREDICTION_TTL_SECONDS - 1,
+        "activeid1234": now - 10,
+    })
+    monkeypatch.setattr(ai_video, "_replicate", lambda url: {"status": "succeeded"})
+    assert ai_video._prediction("activeid1234") == {"status": "succeeded"}
+    assert "expiredid123" not in ai_video._PREDICTIONS
+    assert "activeid1234" in ai_video._PREDICTIONS
