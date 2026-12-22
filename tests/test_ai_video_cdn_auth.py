@@ -47,6 +47,30 @@ def test_replicate_api_request_keeps_bearer_on_api_origin(monkeypatch):
     assert result == {"status": "succeeded"}
 
 
+def test_replicate_api_helper_rejects_untrusted_destinations_before_sending_bearer(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    class UnexpectedOpener:
+        def open(self, request, timeout):
+            pytest.fail("Untrusted destination must never receive the Replicate bearer")
+
+    monkeypatch.setattr(ai_video, "_token", lambda: "test-api-token")
+    monkeypatch.setattr(ai_video, "_OPENER", UnexpectedOpener())
+    urls = (
+        "https://attacker.example/v1/predictions/testprediction123",
+        "http://api.replicate.com/v1/predictions/testprediction123",
+        "https://user@api.replicate.com/v1/predictions/testprediction123",
+        "https://api.replicate.com:443/v1/predictions/testprediction123",
+        "https://api.replicate.com/v1/predictions/testprediction123?next=https://attacker.example",
+        "https://api.replicate.com.evil.example/v1/predictions/testprediction123",
+    )
+    for url in urls:
+        with pytest.raises(HTTPException) as error:
+            ai_video._replicate(url)
+        assert error.value.status_code == 502
+
+
 def test_download_rejects_untrusted_cdn_urls(monkeypatch):
     import pytest
     from fastapi import HTTPException
