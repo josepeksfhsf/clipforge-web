@@ -85,3 +85,27 @@ def test_ai_video_download_slot_is_released_after_provider_error(monkeypatch):
     # A failed CDN request must not permanently consume the only download slot.
     assert slot.acquire(blocking=False)
     slot.release()
+
+
+def test_ai_video_creation_rejects_wrong_owner_before_quota_or_provider(monkeypatch):
+    calls = {"quota": 0, "provider": 0}
+
+    def unexpected_quota():
+        calls["quota"] += 1
+        raise AssertionError("unauthorized request must not consume quota")
+
+    def unexpected_provider(*_args):
+        calls["provider"] += 1
+        raise AssertionError("unauthorized request must not call Replicate")
+
+    monkeypatch.setattr(ai_video, "_take_slot", unexpected_quota)
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+
+    response = _client(monkeypatch).post(
+        "/api/ai-video",
+        json={"prompt": "A cinematic landscape at sunset"},
+        headers={"x-clipforge-owner-key": "wrong-owner-key"},
+    )
+
+    assert response.status_code == 403
+    assert calls == {"quota": 0, "provider": 0}
