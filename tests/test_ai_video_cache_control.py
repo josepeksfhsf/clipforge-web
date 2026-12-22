@@ -1,0 +1,64 @@
+"""Regression coverage for private caching on owner-only AI video responses.
+
+Provider calls are stubbed; these tests never contact Replicate or spend API credits.
+"""
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import ai_video
+
+
+OWNER_KEY = "owner-key-0123456789-abcdef012345"
+
+
+def _client(monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "test-token-not-used")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", OWNER_KEY)
+    app = FastAPI()
+    ai_video.install_ai_video(app)
+    return TestClient(app)
+
+
+def test_ai_video_creation_response_is_private_and_not_cached(monkeypatch):
+    monkeypatch.setattr(ai_video, "_take_slot", lambda: None)
+    monkeypatch.setattr(ai_video, "_replicate", lambda *_args: {"id": "abcdefghij"})
+    response = _client(monkeypatch).post(
+        "/api/ai-video",
+        json={"prompt": "A cinematic landscape at sunset"},
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    assert response.status_code == 202
+    assert response.json() == {"id": "abcdefghij"}
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_ai_video_status_response_is_private_and_not_cached(monkeypatch):
+    monkeypatch.setattr(ai_video, "_prediction", lambda _pid: {"status": "succeeded"})
+    response = _client(monkeypatch).get(
+        "/api/ai-video/abcdefghij",
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "done"}
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_ai_video_file_response_is_private_and_not_cached(monkeypatch):
+    mp4 = b"0000ftypisom" + b"test-video"
+    monkeypatch.setattr(
+        ai_video,
+        "_prediction",
+        lambda _pid: {"status": "succeeded", "output": "https://replicate.delivery/video.mp4"},
+    )
+    monkeypatch.setattr(ai_video, "_download", lambda _url: mp4)
+    response = _client(monkeypatch).get(
+        "/api/ai-video/abcdefghij/file",
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    assert response.status_code == 200
+    assert response.content == mp4
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
