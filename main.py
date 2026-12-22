@@ -102,7 +102,27 @@ threading.Thread(target=_cleanup_loop,daemon=True).start()
 
 @app.middleware("http")
 async def reject_oversized_upload(request,call_next):
-    if request.method!="POST" or request.url.path.rstrip("/")!="/api/jobs":
+    path=request.url.path.rstrip("/")
+    if request.method=="POST" and path=="/api/ai-video":
+        # Reject transfer-encoding on this bounded JSON endpoint. Requiring a single
+        # Content-Length avoids ambiguous framing before FastAPI parses the body.
+        raw_headers=request.scope.get("headers",[])
+        if any(name.lower()==b"transfer-encoding" for name,_ in raw_headers):
+            return JSONResponse({"detail":"La solicitud no admite Transfer-Encoding."},status_code=411)
+        length_headers=[value for name,value in raw_headers if name.lower()==b"content-length"]
+        if len(length_headers)!=1:
+            return JSONResponse({"detail":"La solicitud requiere un único Content-Length válido."},status_code=411)
+        try:
+            size=length_headers[0].decode("ascii")
+        except UnicodeDecodeError:
+            size=""
+        # Bound JSON before FastAPI parses it; this endpoint only needs a short prompt.
+        if not size.isascii() or not size.isdigit() or len(size)>20:
+            return JSONResponse({"detail":"La solicitud requiere Content-Length válido."},status_code=411)
+        if int(size)>16*1024:
+            return JSONResponse({"detail":"La solicitud de video IA supera el límite de 16 KiB."},status_code=413)
+        return await call_next(request)
+    if request.method!="POST" or path!="/api/jobs":
         return await call_next(request)
     size=request.headers.get("content-length","")
     # Require a known request size for this beta; reject chunked uploads before parsing.
