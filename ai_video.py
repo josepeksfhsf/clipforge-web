@@ -17,6 +17,8 @@ MAX_VIDEO_BYTES=60*1024*1024
 _CALLS=[]
 _LOCK=threading.Lock()
 _DOWNLOAD_SLOT=threading.BoundedSemaphore(1)
+_PREDICTIONS=set()
+_PREDICTION_LOCK=threading.Lock()
 
 def _token():
     return os.getenv("REPLICATE_API_TOKEN","").strip()
@@ -67,6 +69,11 @@ def _replicate(url,payload=None):
 def _prediction(pid):
     if not re.fullmatch(r"[a-z0-9]{10,64}",pid):
         raise HTTPException(404,"Video no encontrado.")
+    # A valid-looking provider ID is not proof that this app created the job.
+    # Keep the allow-list process-local until predictions move to durable storage.
+    with _PREDICTION_LOCK:
+        if pid not in _PREDICTIONS:
+            raise HTTPException(404,"Video no encontrado.")
     return _replicate(STATUS_URL+pid)
 
 def _download(url):
@@ -106,6 +113,8 @@ def install_ai_video(app):
         pid=result.get("id")
         if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
             raise HTTPException(502,"Replicate no confirmó la generación.")
+        with _PREDICTION_LOCK:
+            _PREDICTIONS.add(pid)
         return {"id":pid}
 
     @app.get("/api/ai-video/{pid}")
