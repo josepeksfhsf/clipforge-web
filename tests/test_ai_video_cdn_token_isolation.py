@@ -12,7 +12,7 @@ def test_download_does_not_forward_replicate_bearer_to_cdn(monkeypatch):
 
         def read(self, limit):
             assert limit == ai_video.MAX_VIDEO_BYTES + 1
-            return b"\\x00\\x00\\x00\\x00ftypisom"
+            return b"\x00\x00\x00\x00ftypisom"
 
     class InspectingOpener:
         def open(self, request, timeout):
