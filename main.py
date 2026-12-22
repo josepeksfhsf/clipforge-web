@@ -466,7 +466,10 @@ def status(j:str):
         if j not in jobs:
             raise HTTPException(410,"Este trabajo se perdió tras un reinicio o despliegue del servidor. Vuelve a generarlo; si subiste un archivo, selecciónalo de nuevo.")
         d=jobs[j]
-        return {k:d[k] for k in ("status","progress","message","clips","analysis")}
+        payload={k:d[k] for k in ("status","progress","message","clips","analysis")}
+    # Job status can contain user-specific progress and clip metadata. Prevent
+    # browsers, shared proxies, and CDNs from retaining it beyond this request.
+    return JSONResponse(payload,headers={"Cache-Control":"private, no-store"})
 
 
 @app.get("/api/social/integrations")
