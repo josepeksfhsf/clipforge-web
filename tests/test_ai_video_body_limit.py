@@ -26,3 +26,41 @@ def test_ai_video_small_body_reaches_endpoint_validation():
         )
     assert response.status_code == 503
     assert "no está configurado" in response.json()["detail"]
+
+
+def test_ai_video_rejects_duplicate_content_length_headers_before_json_parsing():
+    import asyncio
+    from starlette.requests import Request
+    from starlette.responses import Response
+
+    async def receive():
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    for headers in (
+        [(b"content-length", b"2"), (b"content-length", b"2")],
+        [(b"content-length", b"2"), (b"content-length", b"20000")],
+    ):
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/api/ai-video",
+            "raw_path": b"/api/ai-video",
+            "query_string": b"",
+            "headers": headers,
+            "server": ("testserver", 80),
+            "client": ("testclient", 12345),
+        }
+        request = Request(scope, receive=receive)
+        called = False
+
+        async def call_next(_request):
+            nonlocal called
+            called = True
+            return Response("unexpected", status_code=200)
+
+        response = asyncio.run(main.reject_oversized_upload(request, call_next))
+        assert response.status_code == 411
+        assert not called
