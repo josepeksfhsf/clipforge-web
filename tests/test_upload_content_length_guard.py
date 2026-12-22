@@ -193,3 +193,44 @@ def test_upload_transfer_encoding_is_rejected_before_next_middleware(headers):
     assert response.status_code == 411
     assert "Transfer-Encoding" in response.body.decode()
     assert not called
+
+@pytest.mark.parametrize(
+    ("content_length", "expected_status", "should_continue"),
+    [
+        (100 + 1024 * 1024, 200, True),
+        (100 + 1024 * 1024 + 1, 413, False),
+    ],
+)
+def test_upload_request_size_limit_boundary(
+    monkeypatch, content_length, expected_status, should_continue
+):
+    monkeypatch.setattr(main, "MAX_BYTES", 100)
+    called = False
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/jobs",
+        "raw_path": b"/api/jobs",
+        "query_string": b"",
+        "headers": [(b"content-length", str(content_length).encode("ascii"))],
+        "server": ("testserver", 80),
+        "client": ("testclient", 12345),
+    }
+    request = Request(scope, receive=receive)
+
+    async def call_next(_request):
+        nonlocal called
+        called = True
+        return Response("accepted by guard", status_code=200)
+
+    response = asyncio.run(main.reject_oversized_upload(request, call_next))
+
+    assert response.status_code == expected_status
+    assert called is should_continue
