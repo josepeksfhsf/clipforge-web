@@ -55,6 +55,17 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER=urllib.request.build_opener(_NoRedirect())
 
 def _replicate(url,payload=None):
+    # This helper attaches the private Bearer token: fail closed unless the
+    # destination is the exact Replicate API origin, never a CDN or user URL.
+    try:
+        parsed=urllib.parse.urlparse(url)
+        if (parsed.scheme!="https" or parsed.hostname!="api.replicate.com"
+                or parsed.username is not None or parsed.password is not None
+                or parsed.port is not None or parsed.query or parsed.fragment
+                or not parsed.path.startswith("/v1/")):
+            raise ValueError("untrusted Replicate API URL")
+    except ValueError:
+        raise HTTPException(502,"La dirección de la API de video no es válida.") from None
     req=urllib.request.Request(url,data=None if payload is None else json.dumps(payload).encode("utf-8"),
         headers={"Content-Type":"application/json","Accept":"application/json"},
         method="GET" if payload is None else "POST")
