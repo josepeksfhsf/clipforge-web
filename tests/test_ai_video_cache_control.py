@@ -62,3 +62,26 @@ def test_ai_video_file_response_is_private_and_not_cached(monkeypatch):
     assert response.content == mp4
     assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_ai_video_download_slot_is_released_after_provider_error(monkeypatch):
+    import threading
+
+    import pytest
+    from fastapi import HTTPException
+
+    class FailingOpener:
+        def open(self, _request, timeout):
+            raise OSError("simulated CDN failure")
+
+    slot = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(ai_video, "_DOWNLOAD_SLOT", slot)
+    monkeypatch.setattr(ai_video, "_OPENER", FailingOpener())
+
+    with pytest.raises(HTTPException) as exc:
+        ai_video._download("https://replicate.delivery/video.mp4")
+
+    assert exc.value.status_code == 502
+    # A failed CDN request must not permanently consume the only download slot.
+    assert slot.acquire(blocking=False)
+    slot.release()
