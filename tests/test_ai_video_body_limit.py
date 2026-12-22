@@ -64,3 +64,42 @@ def test_ai_video_rejects_duplicate_content_length_headers_before_json_parsing()
         response = asyncio.run(main.reject_oversized_upload(request, call_next))
         assert response.status_code == 411
         assert not called
+
+
+def test_ai_video_rejects_transfer_encoding_before_json_parsing():
+    import asyncio
+    from starlette.requests import Request
+    from starlette.responses import Response
+
+    async def receive():
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    for headers in (
+        [(b"content-length", b"2"), (b"transfer-encoding", b"chunked")],
+        [(b"transfer-encoding", b"chunked")],
+    ):
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/api/ai-video",
+            "raw_path": b"/api/ai-video",
+            "query_string": b"",
+            "headers": headers,
+            "server": ("testserver", 80),
+            "client": ("testclient", 12345),
+        }
+        request = Request(scope, receive=receive)
+        called = False
+
+        async def call_next(_request):
+            nonlocal called
+            called = True
+            return Response("unexpected", status_code=200)
+
+        response = asyncio.run(main.reject_oversized_upload(request, call_next))
+        assert response.status_code == 411
+        assert "Transfer-Encoding" in response.body.decode()
+        assert not called
