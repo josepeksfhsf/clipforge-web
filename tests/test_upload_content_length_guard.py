@@ -234,3 +234,39 @@ def test_upload_request_size_limit_boundary(
 
     assert response.status_code == expected_status
     assert called is should_continue
+
+def test_upload_slot_is_released_when_downstream_middleware_raises(monkeypatch):
+    import threading
+
+    semaphore = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(main, "incoming_slots", semaphore)
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/jobs",
+        "raw_path": b"/api/jobs",
+        "query_string": b"",
+        "headers": [(b"content-length", b"123")],
+        "server": ("testserver", 80),
+        "client": ("testclient", 12345),
+    }
+    request = Request(scope, receive=receive)
+
+    async def call_next(_request):
+        raise RuntimeError("simulated downstream failure")
+
+    with pytest.raises(RuntimeError, match="simulated downstream failure"):
+        asyncio.run(main.reject_oversized_upload(request, call_next))
+
+    # The middleware's finally block must return its sole in-flight slot.
+    assert semaphore.acquire(blocking=False)
+    semaphore.release()
+    assert not semaphore.acquire(blocking=False)
+
