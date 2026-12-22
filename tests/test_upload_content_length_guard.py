@@ -152,3 +152,44 @@ def test_duplicate_content_length_is_rejected_before_next_middleware(headers):
 
     assert response.status_code == 411
     assert not called
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        [(b"content-length", b"123"), (b"transfer-encoding", b"chunked")],
+        [(b"transfer-encoding", b"chunked")],
+        [(b"transfer-encoding", b"gzip, chunked")],
+    ],
+)
+def test_upload_transfer_encoding_is_rejected_before_next_middleware(headers):
+    called = False
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/jobs",
+        "raw_path": b"/api/jobs",
+        "query_string": b"",
+        "headers": headers,
+        "server": ("testserver", 80),
+        "client": ("testclient", 12345),
+    }
+    request = Request(scope, receive=receive)
+
+    async def call_next(_request):
+        nonlocal called
+        called = True
+        return Response("unexpected", status_code=200)
+
+    response = asyncio.run(main.reject_oversized_upload(request, call_next))
+
+    assert response.status_code == 411
+    assert "Transfer-Encoding" in response.body.decode()
+    assert not called
