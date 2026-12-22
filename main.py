@@ -104,7 +104,15 @@ threading.Thread(target=_cleanup_loop,daemon=True).start()
 async def reject_oversized_upload(request,call_next):
     path=request.url.path.rstrip("/")
     if request.method=="POST" and path=="/api/ai-video":
-        size=request.headers.get("content-length","")
+        # Inspect raw ASGI headers: duplicate Content-Length values are ambiguous
+        # and must be rejected before FastAPI attempts to parse the JSON body.
+        length_headers=[value for name,value in request.scope.get("headers",[]) if name.lower()==b"content-length"]
+        if len(length_headers)!=1:
+            return JSONResponse({"detail":"La solicitud requiere un único Content-Length válido."},status_code=411)
+        try:
+            size=length_headers[0].decode("ascii")
+        except UnicodeDecodeError:
+            size=""
         # Bound JSON before FastAPI parses it; this endpoint only needs a short prompt.
         if not size.isascii() or not size.isdigit() or len(size)>20:
             return JSONResponse({"detail":"La solicitud requiere Content-Length válido."},status_code=411)
