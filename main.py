@@ -104,9 +104,15 @@ threading.Thread(target=_cleanup_loop,daemon=True).start()
 async def reject_oversized_upload(request,call_next):
     if request.method!="POST" or request.url.path.rstrip("/")!="/api/jobs":
         return await call_next(request)
+    # Reject Transfer-Encoding on this bounded upload endpoint. Accepting both
+    # Transfer-Encoding and Content-Length can create request-framing ambiguity
+    # between the proxy and ASGI server (request smuggling).
+    raw_headers=request.scope.get("headers",[])
+    if any(name.lower()==b"transfer-encoding" for name,_ in raw_headers):
+        return JSONResponse({"detail":"La subida no admite Transfer-Encoding."},status_code=411)
     # Reject duplicate Content-Length fields: even identical values are ambiguous
     # across HTTP intermediaries and can enable request-smuggling discrepancies.
-    length_headers=[value for name,value in request.scope.get("headers",[]) if name.lower()==b"content-length"]
+    length_headers=[value for name,value in raw_headers if name.lower()==b"content-length"]
     if len(length_headers)!=1:
         return JSONResponse({"detail":"La subida requiere un único Content-Length válido."},status_code=411)
     try:
