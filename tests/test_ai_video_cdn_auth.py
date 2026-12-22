@@ -128,8 +128,9 @@ def test_owner_only_ai_video_rejects_missing_or_wrong_key(monkeypatch):
     import pytest
     from fastapi import HTTPException
 
+    owner_key = "owner-test-key-32-bytes-long!!!!"
     monkeypatch.setattr(ai_video, "_token", lambda: "test-api-token")
-    monkeypatch.setattr(ai_video, "_owner_key", lambda: "owner-test-key-32-bytes-long!!")
+    monkeypatch.setattr(ai_video, "_owner_key", lambda: owner_key)
 
     for supplied in ("", "wrong-owner-key"):
         request = SimpleNamespace(headers={"x-clipforge-owner-key": supplied})
@@ -142,12 +143,22 @@ def test_owner_only_ai_video_accepts_configured_owner_key(monkeypatch):
     """A correctly configured owner can pass the gate without a provider call."""
     from types import SimpleNamespace
 
-    owner_key = "owner-test-key-32-bytes-long!!"
+    owner_key = "owner-test-key-32-bytes-long!!!!"
     monkeypatch.setattr(ai_video, "_token", lambda: "test-api-token")
     monkeypatch.setattr(ai_video, "_owner_key", lambda: owner_key)
 
     request = SimpleNamespace(headers={"x-clipforge-owner-key": owner_key})
     assert ai_video._require_owner(request) is None
+
+
+def test_owner_key_minimum_is_32_utf8_bytes(monkeypatch):
+    """The owner-key policy measures UTF-8 bytes rather than character count."""
+    monkeypatch.setattr(ai_video, "_token", lambda: "test-api-token")
+    monkeypatch.setattr(ai_video, "_owner_key", lambda: "a" * 31)
+    assert not ai_video.ai_video_available()
+
+    monkeypatch.setattr(ai_video, "_owner_key", lambda: "é" * 16)
+    assert ai_video.ai_video_available()
 
 
 def test_owner_only_ai_video_is_unavailable_without_provider_token(monkeypatch):
@@ -156,10 +167,11 @@ def test_owner_only_ai_video_is_unavailable_without_provider_token(monkeypatch):
     import pytest
     from fastapi import HTTPException
 
+    owner_key = "owner-test-key-32-bytes-long!!!!"
     monkeypatch.setattr(ai_video, "_token", lambda: "")
-    monkeypatch.setattr(ai_video, "_owner_key", lambda: "owner-test-key-32-bytes-long!!")
+    monkeypatch.setattr(ai_video, "_owner_key", lambda: owner_key)
 
-    request = SimpleNamespace(headers={"x-clipforge-owner-key": "owner-test-key-32-bytes-long!!"})
+    request = SimpleNamespace(headers={"x-clipforge-owner-key": owner_key})
     with pytest.raises(HTTPException) as error:
         ai_video._require_owner(request)
     assert error.value.status_code == 503
