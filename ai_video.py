@@ -17,7 +17,8 @@ MAX_VIDEO_BYTES=60*1024*1024
 _CALLS=[]
 _LOCK=threading.Lock()
 _DOWNLOAD_SLOT=threading.BoundedSemaphore(1)
-_PREDICTIONS=set()
+_PREDICTION_TTL_SECONDS=24*60*60
+_PREDICTIONS={}
 _PREDICTION_LOCK=threading.Lock()
 
 def _token():
@@ -69,10 +70,16 @@ def _replicate(url,payload=None):
 def _prediction(pid):
     if not re.fullmatch(r"[a-z0-9]{10,64}",pid):
         raise HTTPException(404,"Video no encontrado.")
-    # A valid-looking provider ID is not proof that this app created the job.
-    # Keep the allow-list process-local until predictions move to durable storage.
+    # IDs are process-local until durable per-user storage is implemented.
+    # Expire old entries so this allow-list cannot grow without bound.
+    now=time.time()
     with _PREDICTION_LOCK:
-        if pid not in _PREDICTIONS:
+        for old_id,created_at in list(_PREDICTIONS.items()):
+            if now-created_at>_PREDICTION_TTL_SECONDS:
+                del _PREDICTIONS[old_id]
+        created_at=_PREDICTIONS.get(pid)
+        if created_at is None or now-created_at>_PREDICTION_TTL_SECONDS:
+            _PREDICTIONS.pop(pid,None)
             raise HTTPException(404,"Video no encontrado.")
     return _replicate(STATUS_URL+pid)
 
@@ -114,7 +121,11 @@ def install_ai_video(app):
         if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
             raise HTTPException(502,"Replicate no confirmó la generación.")
         with _PREDICTION_LOCK:
-            _PREDICTIONS.add(pid)
+            now=time.time()
+            for old_id,created_at in list(_PREDICTIONS.items()):
+                if now-created_at>_PREDICTION_TTL_SECONDS:
+                    del _PREDICTIONS[old_id]
+            _PREDICTIONS[pid]=now
         return {"id":pid}
 
     @app.get("/api/ai-video/{pid}")
