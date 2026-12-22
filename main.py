@@ -104,9 +104,12 @@ threading.Thread(target=_cleanup_loop,daemon=True).start()
 async def reject_oversized_upload(request,call_next):
     path=request.url.path.rstrip("/")
     if request.method=="POST" and path=="/api/ai-video":
-        # Inspect raw ASGI headers: duplicate Content-Length values are ambiguous
-        # and must be rejected before FastAPI attempts to parse the JSON body.
-        length_headers=[value for name,value in request.scope.get("headers",[]) if name.lower()==b"content-length"]
+        # Reject transfer-encoding on this bounded JSON endpoint. Requiring a single
+        # Content-Length avoids ambiguous framing before FastAPI parses the body.
+        raw_headers=request.scope.get("headers",[])
+        if any(name.lower()==b"transfer-encoding" for name,_ in raw_headers):
+            return JSONResponse({"detail":"La solicitud no admite Transfer-Encoding."},status_code=411)
+        length_headers=[value for name,value in raw_headers if name.lower()==b"content-length"]
         if len(length_headers)!=1:
             return JSONResponse({"detail":"La solicitud requiere un único Content-Length válido."},status_code=411)
         try:
