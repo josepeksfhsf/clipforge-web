@@ -267,6 +267,6 @@ def test_upload_slot_is_released_when_downstream_middleware_raises(monkeypatch):
 
     # The middleware's finally block must return its sole in-flight slot.
     assert semaphore.acquire(blocking=False)
-    semaphore.release()
     assert not semaphore.acquire(blocking=False)
+    semaphore.release()
 
