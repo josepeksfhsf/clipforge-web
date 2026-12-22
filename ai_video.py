@@ -105,7 +105,11 @@ def install_ai_video(app):
         pid=result.get("id")
         if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
             raise HTTPException(502,"Replicate no confirmó la generación.")
-        return {"id":pid}
+        return JSONResponse(
+            {"id":pid},
+            status_code=202,
+            headers={"Cache-Control":"private, no-store"},
+        )
 
     @app.get("/api/ai-video/{pid}")
     def status(pid:str,request:Request):
