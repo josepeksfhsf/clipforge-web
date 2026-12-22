@@ -109,3 +109,27 @@ def test_ai_video_creation_rejects_wrong_owner_before_quota_or_provider(monkeypa
 
     assert response.status_code == 403
     assert calls == {"quota": 0, "provider": 0}
+
+
+def test_ai_video_status_and_file_reject_wrong_owner_before_provider(monkeypatch):
+    calls = {"prediction": 0, "download": 0}
+
+    def unexpected_prediction(_pid):
+        calls["prediction"] += 1
+        raise AssertionError("unauthorized request must not query Replicate")
+
+    def unexpected_download(_url):
+        calls["download"] += 1
+        raise AssertionError("unauthorized request must not download media")
+
+    monkeypatch.setattr(ai_video, "_prediction", unexpected_prediction)
+    monkeypatch.setattr(ai_video, "_download", unexpected_download)
+    client = _client(monkeypatch)
+    headers = {"x-clipforge-owner-key": "wrong-owner-key"}
+
+    status = client.get("/api/ai-video/abcdefghij", headers=headers)
+    file_response = client.get("/api/ai-video/abcdefghij/file", headers=headers)
+
+    assert status.status_code == 403
+    assert file_response.status_code == 403
+    assert calls == {"prediction": 0, "download": 0}
