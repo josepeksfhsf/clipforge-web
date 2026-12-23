@@ -234,3 +234,18 @@ def test_ai_video_download_rejects_untrusted_cdn_urls_without_network(monkeypatc
         with pytest.raises(HTTPException) as exc:
             ai_video._download(url)
         assert exc.value.status_code == 502
+
+
+def test_ai_video_cdn_opener_refuses_redirects():
+    # A trusted CDN response must not be able to redirect the server to an
+    # untrusted host; the opener's redirect handler must stop it locally.
+    handler = ai_video._NoRedirect()
+
+    assert handler.redirect_request(
+        None,
+        None,
+        302,
+        "Found",
+        {},
+        "https://evil.example/collect",
+    ) is None
