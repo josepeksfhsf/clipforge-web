@@ -327,3 +327,27 @@ def test_ai_video_fresh_prediction_is_allowed_and_expired_siblings_are_pruned(mo
     assert calls == [(ai_video.STATUS_URL + fresh_id, None)]
     assert fresh_id in ai_video._PREDICTIONS
     assert expired_id not in ai_video._PREDICTIONS
+
+def test_ai_video_replicate_rejects_untrusted_api_urls_before_network(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    class NeverOpen:
+        def open(self, *_args, **_kwargs):
+            raise AssertionError("untrusted API URL must be rejected before sending credentials")
+
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "secret-test-token-must-not-leak")
+    monkeypatch.setattr(ai_video, "_OPENER", NeverOpen())
+    unsafe_urls = (
+        "http://api.replicate.com/v1/predictions",
+        "https://api.replicate.com.evil.example/v1/predictions",
+        "https://api.replicate.com@evil.example/v1/predictions",
+        "https://api.replicate.com:443/v1/predictions",
+        "https://api.replicate.com/v1/predictions?next=evil",
+        "https://api.replicate.com/v1/predictions#fragment",
+    )
+
+    for url in unsafe_urls:
+        with pytest.raises(HTTPException) as exc:
+            ai_video._replicate(url)
+        assert exc.value.status_code == 502
