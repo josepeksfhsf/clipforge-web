@@ -418,3 +418,35 @@ def test_ai_video_file_unknown_prediction_is_404_without_provider_or_download(mo
 
     assert response.status_code == 404
     assert calls == []
+
+
+
+def test_ai_video_file_expired_prediction_is_404_without_provider_or_download(monkeypatch):
+    import time
+
+    expired_id = "expiredfileprediction1"
+    monkeypatch.setattr(
+        ai_video,
+        "_PREDICTIONS",
+        {expired_id: time.time() - ai_video._PREDICTION_TTL_SECONDS - 1},
+    )
+    calls = []
+
+    def unexpected_provider(url, payload=None):
+        calls.append(("provider", url, payload))
+        raise AssertionError("expired prediction IDs must not reach Replicate")
+
+    def unexpected_download(url):
+        calls.append(("download", url))
+        raise AssertionError("expired prediction IDs must not start a download")
+
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+    monkeypatch.setattr(ai_video, "_download", unexpected_download)
+    response = _client(monkeypatch).get(
+        f"/api/ai-video/{expired_id}/file",
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    assert response.status_code == 404
+    assert expired_id not in ai_video._PREDICTIONS
+    assert calls == []
