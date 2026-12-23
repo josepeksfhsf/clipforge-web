@@ -31,6 +31,7 @@ def test_ai_video_creation_response_is_private_and_not_cached(monkeypatch):
     assert response.status_code == 202
     assert response.json() == {"id": "abcdefghij"}
     assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
 
 
 def test_ai_video_status_response_is_private_and_not_cached(monkeypatch):
@@ -43,6 +44,7 @@ def test_ai_video_status_response_is_private_and_not_cached(monkeypatch):
     assert response.status_code == 200
     assert response.json() == {"status": "done"}
     assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
 
 
 def test_ai_video_file_response_is_private_and_not_cached(monkeypatch):
