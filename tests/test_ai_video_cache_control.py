@@ -375,5 +375,5 @@ def test_ai_video_replicate_sends_bearer_only_to_exact_api_origin(monkeypatch):
     assert request.full_url == ai_video.STATUS_URL + "prediction123"
     assert captured["timeout"] == 30
     assert request.unredirected_hdrs.get("Authorization") == "Bearer " + token
-    assert request.get_header("Authorization") is None
+    assert request.headers.get("Authorization") is None
     assert token not in request.full_url
