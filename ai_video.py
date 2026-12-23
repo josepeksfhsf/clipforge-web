@@ -137,7 +137,7 @@ def install_ai_video(app):
                 if now-created_at>_PREDICTION_TTL_SECONDS:
                     del _PREDICTIONS[old_id]
             _PREDICTIONS[pid]=now
-        return JSONResponse({"id":pid},status_code=202,headers={"Cache-Control":"private, no-store"})
+        return JSONResponse({"id":pid},status_code=202,headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
 
     def _private_error(exc:HTTPException):
         # Error responses may contain user-specific prediction state; never let
@@ -154,7 +154,7 @@ def install_ai_video(app):
             _require_owner(request)
             state=_prediction(pid).get("status")
             payload={"status":"done" if state=="succeeded" else "error" if state in ("failed","canceled","aborted") else "working"}
-            return JSONResponse(payload,headers={"Cache-Control":"private, no-store"})
+            return JSONResponse(payload,headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
         except HTTPException as exc:
             return _private_error(exc)
 
