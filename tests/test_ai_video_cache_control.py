@@ -186,3 +186,26 @@ def test_ai_video_rejects_missing_owner_key_before_quota_or_provider(monkeypatch
 
     assert response.status_code == 503
     assert calls == {"quota": 0, "provider": 0}
+
+
+def test_ai_video_cdn_download_never_receives_replicate_bearer_token(monkeypatch):
+    import io
+
+    captured = {}
+    mp4 = b"0000ftypisomtest-video"
+
+    class CapturingOpener:
+        def open(self, request, timeout):
+            captured["request"] = request
+            captured["timeout"] = timeout
+            return io.BytesIO(mp4)
+
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "secret-test-token-must-not-leak")
+    monkeypatch.setattr(ai_video, "_OPENER", CapturingOpener())
+
+    assert ai_video._download("https://replicate.delivery/video.mp4") == mp4
+
+    request = captured["request"]
+    assert captured["timeout"] == 60
+    assert request.get_header("Authorization") is None
+    assert request.get_unredirected_header("Authorization") is None
