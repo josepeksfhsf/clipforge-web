@@ -119,6 +119,14 @@ def _download(url):
     return data
 
 def install_ai_video(app):
+    @app.middleware("http")
+    async def _private_ai_video_responses(request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/api/ai-video" or request.url.path.startswith("/api/ai-video/"):
+            response.headers.setdefault("Cache-Control", "private, no-store")
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        return response
+
     def _private_error(exc:HTTPException):
         # All owner-only AI video responses, including creation failures, must
         # never be retained by a browser, proxy, or shared cache.
