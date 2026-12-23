@@ -249,3 +249,26 @@ def test_ai_video_cdn_opener_refuses_redirects():
         {},
         "https://evil.example/collect",
     ) is None
+
+def test_ai_video_unknown_prediction_id_is_rejected_before_provider(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    calls = []
+
+    def unexpected_provider(url, payload=None):
+        calls.append((url, payload))
+        raise AssertionError("unknown prediction IDs must not reach Replicate")
+
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {})
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+
+    with pytest.raises(HTTPException) as unknown:
+        ai_video._prediction("abcdefghij1234")
+    assert unknown.value.status_code == 404
+
+    with pytest.raises(HTTPException) as malformed:
+        ai_video._prediction("../not-an-id")
+    assert malformed.value.status_code == 404
+
+    assert calls == []
