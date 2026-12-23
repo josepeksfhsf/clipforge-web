@@ -139,19 +139,34 @@ def install_ai_video(app):
             _PREDICTIONS[pid]=now
         return JSONResponse({"id":pid},status_code=202,headers={"Cache-Control":"private, no-store"})
 
+    def _private_error(exc:HTTPException):
+        # Error responses may contain user-specific prediction state; never let
+        # a browser, proxy, or shared cache retain them.
+        return JSONResponse(
+            {"detail":exc.detail},
+            status_code=exc.status_code,
+            headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"},
+        )
+
     @app.get("/api/ai-video/{pid}")
     def status(pid:str,request:Request):
-        _require_owner(request)
-        state=_prediction(pid).get("status")
-        payload={"status":"done" if state=="succeeded" else "error" if state in ("failed","canceled","aborted") else "working"}
-        return JSONResponse(payload,headers={"Cache-Control":"private, no-store"})
+        try:
+            _require_owner(request)
+            state=_prediction(pid).get("status")
+            payload={"status":"done" if state=="succeeded" else "error" if state in ("failed","canceled","aborted") else "working"}
+            return JSONResponse(payload,headers={"Cache-Control":"private, no-store"})
+        except HTTPException as exc:
+            return _private_error(exc)
 
     @app.get("/api/ai-video/{pid}/file")
     def file(pid:str,request:Request):
-        _require_owner(request)
-        result=_prediction(pid)
-        output=result.get("output")
-        if isinstance(output,list):output=output[0] if output else None
-        if result.get("status")!="succeeded" or not isinstance(output,str):
-            raise HTTPException(410,"El video no está listo o ya expiró.")
-        return Response(_download(output),media_type="video/mp4",headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+        try:
+            _require_owner(request)
+            result=_prediction(pid)
+            output=result.get("output")
+            if isinstance(output,list):output=output[0] if output else None
+            if result.get("status")!="succeeded" or not isinstance(output,str):
+                raise HTTPException(410,"El video no está listo o ya expiró.")
+            return Response(_download(output),media_type="video/mp4",headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+        except HTTPException as exc:
+            return _private_error(exc)

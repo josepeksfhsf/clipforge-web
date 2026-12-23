@@ -394,6 +394,8 @@ def test_ai_video_status_unknown_prediction_is_404_without_provider_lookup(monke
     )
 
     assert response.status_code == 404
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
     assert calls == []
 
 
@@ -448,5 +450,7 @@ def test_ai_video_file_expired_prediction_is_404_without_provider_or_download(mo
     )
 
     assert response.status_code == 404
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
     assert expired_id not in ai_video._PREDICTIONS
     assert calls == []
