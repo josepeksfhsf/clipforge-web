@@ -11,6 +11,16 @@ def test_download_does_not_forward_replicate_bearer_to_cdn(monkeypatch):
     class InspectingOpener:
         def open(self, request, timeout):
             assert request.full_url == "https://replicate.delivery/video.mp4"
+            # urllib stores add_unredirected_header() separately from normal headers.
+            # Inspect both collections so the regression cannot miss that code path.
+            all_headers = {
+                key.lower(): value
+                for key, value in (
+                    list(request.header_items())
+                    + list(request.unredirected_hdrs.items())
+                )
+            }
+            assert "authorization" not in all_headers
             assert request.get_header("Authorization") is None
             assert "Authorization" not in request.unredirected_hdrs
             return FakeReply()
