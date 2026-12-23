@@ -119,34 +119,37 @@ def _download(url):
     return data
 
 def install_ai_video(app):
-    @app.post("/api/ai-video",status_code=202)
-    def create(request:Request,params:dict=Body(...)):
-        _require_owner(request)
-        raw=params.get("prompt","")
-        prompt=" ".join(raw.split()) if isinstance(raw,str) else ""
-        if not 3<=len(prompt)<=800:
-            raise HTTPException(400,"Describe el video con 3 a 800 caracteres.")
-        _take_slot()
-        result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
-        pid=result.get("id")
-        if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
-            raise HTTPException(502,"Replicate no confirmó la generación.")
-        with _PREDICTION_LOCK:
-            now=time.time()
-            for old_id,created_at in list(_PREDICTIONS.items()):
-                if now-created_at>_PREDICTION_TTL_SECONDS:
-                    del _PREDICTIONS[old_id]
-            _PREDICTIONS[pid]=now
-        return JSONResponse({"id":pid},status_code=202,headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
-
     def _private_error(exc:HTTPException):
-        # Error responses may contain user-specific prediction state; never let
-        # a browser, proxy, or shared cache retain them.
+        # All owner-only AI video responses, including creation failures, must
+        # never be retained by a browser, proxy, or shared cache.
         return JSONResponse(
             {"detail":exc.detail},
             status_code=exc.status_code,
             headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"},
         )
+
+    @app.post("/api/ai-video",status_code=202)
+    def create(request:Request,params:dict=Body(...)):
+        try:
+            _require_owner(request)
+            raw=params.get("prompt","")
+            prompt=" ".join(raw.split()) if isinstance(raw,str) else ""
+            if not 3<=len(prompt)<=800:
+                raise HTTPException(400,"Describe el video con 3 a 800 caracteres.")
+            _take_slot()
+            result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
+            pid=result.get("id")
+            if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
+                raise HTTPException(502,"Replicate no confirmó la generación.")
+            with _PREDICTION_LOCK:
+                now=time.time()
+                for old_id,created_at in list(_PREDICTIONS.items()):
+                    if now-created_at>_PREDICTION_TTL_SECONDS:
+                        del _PREDICTIONS[old_id]
+                _PREDICTIONS[pid]=now
+            return JSONResponse({"id":pid},status_code=202,headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+        except HTTPException as exc:
+            return _private_error(exc)
 
     @app.get("/api/ai-video/{pid}")
     def status(pid:str,request:Request):
