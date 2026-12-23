@@ -53,8 +53,9 @@ def test_ai_video_creation_unconfigured_owner_error_is_private(monkeypatch):
 
     monkeypatch.setattr(ai_video, "_take_slot", unexpected)
     monkeypatch.setattr(ai_video, "_replicate", unexpected)
+    client = _client(monkeypatch)
     monkeypatch.delenv("CLIPFORGE_OWNER_KEY", raising=False)
-    response = _client(monkeypatch).post(
+    response = client.post(
         "/api/ai-video",
         json={"prompt": "A cinematic landscape"},
         headers={"x-clipforge-owner-key": OWNER_KEY},
