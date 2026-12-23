@@ -377,3 +377,21 @@ def test_ai_video_replicate_sends_bearer_only_to_exact_api_origin(monkeypatch):
     assert request.unredirected_hdrs.get("Authorization") == "Bearer " + token
     assert request.headers.get("Authorization") is None
     assert token not in request.full_url
+
+
+def test_ai_video_status_unknown_prediction_is_404_without_provider_lookup(monkeypatch):
+    calls = []
+
+    def unexpected_provider(url, payload=None):
+        calls.append((url, payload))
+        raise AssertionError("unknown prediction IDs must not reach Replicate")
+
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {})
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+    response = _client(monkeypatch).get(
+        "/api/ai-video/abcdefghij",
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    assert response.status_code == 404
+    assert calls == []
