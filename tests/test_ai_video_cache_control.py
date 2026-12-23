@@ -299,3 +299,31 @@ def test_ai_video_expired_prediction_is_removed_before_provider(monkeypatch):
     assert exc.value.status_code == 404
     assert expired_id not in ai_video._PREDICTIONS
     assert calls == []
+
+def test_ai_video_fresh_prediction_is_allowed_and_expired_siblings_are_pruned(monkeypatch):
+    import time
+
+    fresh_id = "freshprediction123"
+    expired_id = "expiredprediction456"
+    now = time.time()
+    monkeypatch.setattr(
+        ai_video,
+        "_PREDICTIONS",
+        {
+            fresh_id: now,
+            expired_id: now - ai_video._PREDICTION_TTL_SECONDS - 1,
+        },
+    )
+    calls = []
+    monkeypatch.setattr(
+        ai_video,
+        "_replicate",
+        lambda url, payload=None: calls.append((url, payload)) or {"status": "processing"},
+    )
+
+    result = ai_video._prediction(fresh_id)
+
+    assert result == {"status": "processing"}
+    assert calls == [(ai_video.STATUS_URL + fresh_id, None)]
+    assert fresh_id in ai_video._PREDICTIONS
+    assert expired_id not in ai_video._PREDICTIONS
