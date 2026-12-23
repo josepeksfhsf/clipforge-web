@@ -127,3 +127,19 @@ def test_ai_video_creation_provider_rejection_is_private(monkeypatch):
 
     _assert_private_error(response, 502)
     assert calls == [True]
+
+
+
+def test_ai_video_creation_framework_validation_error_is_private(monkeypatch):
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("invalid request must not reserve quota or call provider")
+
+    monkeypatch.setattr(ai_video, "_take_slot", unexpected)
+    monkeypatch.setattr(ai_video, "_replicate", unexpected)
+    response = _client(monkeypatch).post(
+        "/api/ai-video",
+        json=[],
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    _assert_private_error(response, 422)
