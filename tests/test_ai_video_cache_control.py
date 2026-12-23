@@ -272,3 +272,30 @@ def test_ai_video_unknown_prediction_id_is_rejected_before_provider(monkeypatch)
     assert malformed.value.status_code == 404
 
     assert calls == []
+
+def test_ai_video_expired_prediction_is_removed_before_provider(monkeypatch):
+    import time
+
+    import pytest
+    from fastapi import HTTPException
+
+    expired_id = "expiredprediction1"
+    monkeypatch.setattr(
+        ai_video,
+        "_PREDICTIONS",
+        {expired_id: time.time() - ai_video._PREDICTION_TTL_SECONDS - 1},
+    )
+    calls = []
+
+    def unexpected_provider(url, payload=None):
+        calls.append((url, payload))
+        raise AssertionError("expired prediction IDs must not reach Replicate")
+
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+
+    with pytest.raises(HTTPException) as exc:
+        ai_video._prediction(expired_id)
+
+    assert exc.value.status_code == 404
+    assert expired_id not in ai_video._PREDICTIONS
+    assert calls == []
