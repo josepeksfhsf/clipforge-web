@@ -108,3 +108,22 @@ def test_ai_video_creation_invalid_prompt_error_is_private(monkeypatch):
     )
 
     _assert_private_error(response, 400)
+
+
+def test_ai_video_creation_provider_rejection_is_private(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ai_video, "_take_slot", lambda: None)
+
+    def rejected(*_args, **_kwargs):
+        calls.append(True)
+        return {}
+
+    monkeypatch.setattr(ai_video, "_replicate", rejected)
+    response = _client(monkeypatch).post(
+        "/api/ai-video",
+        json={"prompt": "A cinematic landscape"},
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    _assert_private_error(response, 502)
+    assert calls == [True]
