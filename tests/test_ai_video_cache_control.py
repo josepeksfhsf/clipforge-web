@@ -131,7 +131,11 @@ def test_ai_video_status_and_file_reject_wrong_owner_before_provider(monkeypatch
     file_response = client.get("/api/ai-video/abcdefghij/file", headers=headers)
 
     assert status.status_code == 403
+    assert status.headers["cache-control"] == "private, no-store"
+    assert status.headers["x-content-type-options"] == "nosniff"
     assert file_response.status_code == 403
+    assert file_response.headers["cache-control"] == "private, no-store"
+    assert file_response.headers["x-content-type-options"] == "nosniff"
     assert calls == {"prediction": 0, "download": 0}
 
 
