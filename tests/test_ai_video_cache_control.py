@@ -207,7 +207,7 @@ def test_ai_video_cdn_download_never_receives_replicate_bearer_token(monkeypatch
 
     request = captured["request"]
     assert captured["timeout"] == 60
-    assert request.get_header("Authorization") is None
+    assert request.headers.get("Authorization") is None
     assert request.unredirected_hdrs.get("Authorization") is None
 
 
