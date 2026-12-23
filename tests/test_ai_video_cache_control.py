@@ -351,3 +351,29 @@ def test_ai_video_replicate_rejects_untrusted_api_urls_before_network(monkeypatc
         with pytest.raises(HTTPException) as exc:
             ai_video._replicate(url)
         assert exc.value.status_code == 502
+
+
+def test_ai_video_replicate_sends_bearer_only_to_exact_api_origin(monkeypatch):
+    import io
+
+    captured = {}
+    token = "replicate-test-token-never-sent-to-network"
+
+    class CapturingOpener:
+        def open(self, request, timeout):
+            captured["request"] = request
+            captured["timeout"] = timeout
+            return io.BytesIO(b'{"id":"prediction123","status":"starting"}')
+
+    monkeypatch.setenv("REPLICATE_API_TOKEN", token)
+    monkeypatch.setattr(ai_video, "_OPENER", CapturingOpener())
+
+    result = ai_video._replicate(ai_video.STATUS_URL + "prediction123")
+
+    assert result == {"id": "prediction123", "status": "starting"}
+    request = captured["request"]
+    assert request.full_url == ai_video.STATUS_URL + "prediction123"
+    assert captured["timeout"] == 30
+    assert request.unredirected_hdrs.get("Authorization") == "Bearer " + token
+    assert request.get_header("Authorization") is None
+    assert token not in request.full_url
