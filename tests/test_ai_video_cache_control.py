@@ -135,7 +135,6 @@ def test_ai_video_status_and_file_reject_wrong_owner_before_provider(monkeypatch
     assert calls == {"prediction": 0, "download": 0}
 
 
-
 def test_ai_video_rejects_owner_key_shorter_than_32_utf8_bytes(monkeypatch):
     calls = {"quota": 0, "provider": 0}
 
@@ -157,6 +156,32 @@ def test_ai_video_rejects_owner_key_shorter_than_32_utf8_bytes(monkeypatch):
         "/api/ai-video",
         json={"prompt": "A cinematic landscape at sunset"},
         headers={"x-clipforge-owner-key": short_key},
+    )
+
+    assert response.status_code == 503
+    assert calls == {"quota": 0, "provider": 0}
+
+
+def test_ai_video_rejects_missing_owner_key_before_quota_or_provider(monkeypatch):
+    calls = {"quota": 0, "provider": 0}
+
+    def unexpected_quota():
+        calls["quota"] += 1
+        raise AssertionError("missing owner configuration must not consume quota")
+
+    def unexpected_provider(*_args):
+        calls["provider"] += 1
+        raise AssertionError("missing owner configuration must not call Replicate")
+
+    monkeypatch.setattr(ai_video, "_take_slot", unexpected_quota)
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+    client = _client(monkeypatch)
+    monkeypatch.delenv("CLIPFORGE_OWNER_KEY")
+
+    response = client.post(
+        "/api/ai-video",
+        json={"prompt": "A cinematic landscape at sunset"},
+        headers={"x-clipforge-owner-key": OWNER_KEY},
     )
 
     assert response.status_code == 503
