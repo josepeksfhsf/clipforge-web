@@ -209,3 +209,66 @@ def test_ai_video_cdn_download_never_receives_replicate_bearer_token(monkeypatch
     assert captured["timeout"] == 60
     assert request.get_header("Authorization") is None
     assert request.unredirected_hdrs.get("Authorization") is None
+
+
+
+def test_ai_video_download_rejects_untrusted_cdn_urls_without_network(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    class NeverOpen:
+        def open(self, *_args, **_kwargs):
+            raise AssertionError("untrusted CDN URL must be rejected before network access")
+
+    monkeypatch.setattr(ai_video, "_OPENER", NeverOpen())
+    unsafe_urls = (
+        "http://replicate.delivery/video.mp4",
+        "https://replicate.delivery.evil.example/video.mp4",
+        "https://evil.example/replicate.delivery/video.mp4",
+        "https://replicate.delivery@evil.example/video.mp4",
+        "https://replicate.delivery:443/video.mp4",
+        "https://localhost/video.mp4",
+    )
+
+    for url in unsafe_urls:
+        with pytest.raises(HTTPException) as exc:
+            ai_video._download(url)
+        assert exc.value.status_code == 502
+
+
+def test_ai_video_cdn_opener_refuses_redirects():
+    # A trusted CDN response must not be able to redirect the server to an
+    # untrusted host; the opener's redirect handler must stop it locally.
+    handler = ai_video._NoRedirect()
+
+    assert handler.redirect_request(
+        None,
+        None,
+        302,
+        "Found",
+        {},
+        "https://evil.example/collect",
+    ) is None
+
+def test_ai_video_unknown_prediction_id_is_rejected_before_provider(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    calls = []
+
+    def unexpected_provider(url, payload=None):
+        calls.append((url, payload))
+        raise AssertionError("unknown prediction IDs must not reach Replicate")
+
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {})
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+
+    with pytest.raises(HTTPException) as unknown:
+        ai_video._prediction("abcdefghij1234")
+    assert unknown.value.status_code == 404
+
+    with pytest.raises(HTTPException) as malformed:
+        ai_video._prediction("../not-an-id")
+    assert malformed.value.status_code == 404
+
+    assert calls == []
