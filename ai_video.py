@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 
 from fastapi import Body, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 CREATE_URL="https://api.replicate.com/v1/models/wan-video/wan-2.2-t2v-fast/predictions"
 STATUS_URL="https://api.replicate.com/v1/predictions/"
@@ -137,13 +137,14 @@ def install_ai_video(app):
                 if now-created_at>_PREDICTION_TTL_SECONDS:
                     del _PREDICTIONS[old_id]
             _PREDICTIONS[pid]=now
-        return {"id":pid}
+        return JSONResponse({"id":pid},status_code=202,headers={"Cache-Control":"private, no-store"})
 
     @app.get("/api/ai-video/{pid}")
     def status(pid:str,request:Request):
         _require_owner(request)
         state=_prediction(pid).get("status")
-        return {"status":"done" if state=="succeeded" else "error" if state in ("failed","canceled","aborted") else "working"}
+        payload={"status":"done" if state=="succeeded" else "error" if state in ("failed","canceled","aborted") else "working"}
+        return JSONResponse(payload,headers={"Cache-Control":"private, no-store"})
 
     @app.get("/api/ai-video/{pid}/file")
     def file(pid:str,request:Request):
@@ -153,4 +154,4 @@ def install_ai_video(app):
         if isinstance(output,list):output=output[0] if output else None
         if result.get("status")!="succeeded" or not isinstance(output,str):
             raise HTTPException(410,"El video no está listo o ya expiró.")
-        return Response(_download(output),media_type="video/mp4",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+        return Response(_download(output),media_type="video/mp4",headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})

@@ -1,0 +1,211 @@
+"""Regression coverage for private caching on owner-only AI video responses.
+
+Provider calls are stubbed; these tests never contact Replicate or spend API credits.
+"""
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import ai_video
+
+
+OWNER_KEY = "owner-key-0123456789-abcdef012345"
+
+
+def _client(monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "test-token-not-used")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", OWNER_KEY)
+    app = FastAPI()
+    ai_video.install_ai_video(app)
+    return TestClient(app)
+
+
+def test_ai_video_creation_response_is_private_and_not_cached(monkeypatch):
+    monkeypatch.setattr(ai_video, "_take_slot", lambda: None)
+    monkeypatch.setattr(ai_video, "_replicate", lambda *_args: {"id": "abcdefghij"})
+    response = _client(monkeypatch).post(
+        "/api/ai-video",
+        json={"prompt": "A cinematic landscape at sunset"},
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    assert response.status_code == 202
+    assert response.json() == {"id": "abcdefghij"}
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_ai_video_status_response_is_private_and_not_cached(monkeypatch):
+    monkeypatch.setattr(ai_video, "_prediction", lambda _pid: {"status": "succeeded"})
+    response = _client(monkeypatch).get(
+        "/api/ai-video/abcdefghij",
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "done"}
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_ai_video_file_response_is_private_and_not_cached(monkeypatch):
+    mp4 = b"0000ftypisom" + b"test-video"
+    monkeypatch.setattr(
+        ai_video,
+        "_prediction",
+        lambda _pid: {"status": "succeeded", "output": "https://replicate.delivery/video.mp4"},
+    )
+    monkeypatch.setattr(ai_video, "_download", lambda _url: mp4)
+    response = _client(monkeypatch).get(
+        "/api/ai-video/abcdefghij/file",
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    assert response.status_code == 200
+    assert response.content == mp4
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_ai_video_download_slot_is_released_after_provider_error(monkeypatch):
+    import threading
+
+    import pytest
+    from fastapi import HTTPException
+
+    class FailingOpener:
+        def open(self, _request, timeout):
+            raise OSError("simulated CDN failure")
+
+    slot = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(ai_video, "_DOWNLOAD_SLOT", slot)
+    monkeypatch.setattr(ai_video, "_OPENER", FailingOpener())
+
+    with pytest.raises(HTTPException) as exc:
+        ai_video._download("https://replicate.delivery/video.mp4")
+
+    assert exc.value.status_code == 502
+    # A failed CDN request must not permanently consume the only download slot.
+    assert slot.acquire(blocking=False)
+    slot.release()
+
+
+def test_ai_video_creation_rejects_wrong_owner_before_quota_or_provider(monkeypatch):
+    calls = {"quota": 0, "provider": 0}
+
+    def unexpected_quota():
+        calls["quota"] += 1
+        raise AssertionError("unauthorized request must not consume quota")
+
+    def unexpected_provider(*_args):
+        calls["provider"] += 1
+        raise AssertionError("unauthorized request must not call Replicate")
+
+    monkeypatch.setattr(ai_video, "_take_slot", unexpected_quota)
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+
+    response = _client(monkeypatch).post(
+        "/api/ai-video",
+        json={"prompt": "A cinematic landscape at sunset"},
+        headers={"x-clipforge-owner-key": "wrong-owner-key"},
+    )
+
+    assert response.status_code == 403
+    assert calls == {"quota": 0, "provider": 0}
+
+
+def test_ai_video_status_and_file_reject_wrong_owner_before_provider(monkeypatch):
+    calls = {"prediction": 0, "download": 0}
+
+    def unexpected_prediction(_pid):
+        calls["prediction"] += 1
+        raise AssertionError("unauthorized request must not query Replicate")
+
+    def unexpected_download(_url):
+        calls["download"] += 1
+        raise AssertionError("unauthorized request must not download media")
+
+    monkeypatch.setattr(ai_video, "_prediction", unexpected_prediction)
+    monkeypatch.setattr(ai_video, "_download", unexpected_download)
+    client = _client(monkeypatch)
+    headers = {"x-clipforge-owner-key": "wrong-owner-key"}
+
+    status = client.get("/api/ai-video/abcdefghij", headers=headers)
+    file_response = client.get("/api/ai-video/abcdefghij/file", headers=headers)
+
+    assert status.status_code == 403
+    assert file_response.status_code == 403
+    assert calls == {"prediction": 0, "download": 0}
+
+
+def test_ai_video_rejects_owner_key_shorter_than_32_utf8_bytes(monkeypatch):
+    calls = {"quota": 0, "provider": 0}
+
+    def unexpected_quota():
+        calls["quota"] += 1
+        raise AssertionError("invalid owner configuration must not consume quota")
+
+    def unexpected_provider(*_args):
+        calls["provider"] += 1
+        raise AssertionError("invalid owner configuration must not call Replicate")
+
+    monkeypatch.setattr(ai_video, "_take_slot", unexpected_quota)
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+    client = _client(monkeypatch)
+    short_key = "x" * 31
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", short_key)
+
+    response = client.post(
+        "/api/ai-video",
+        json={"prompt": "A cinematic landscape at sunset"},
+        headers={"x-clipforge-owner-key": short_key},
+    )
+
+    assert response.status_code == 503
+    assert calls == {"quota": 0, "provider": 0}
+
+
+def test_ai_video_rejects_missing_owner_key_before_quota_or_provider(monkeypatch):
+    calls = {"quota": 0, "provider": 0}
+
+    def unexpected_quota():
+        calls["quota"] += 1
+        raise AssertionError("missing owner configuration must not consume quota")
+
+    def unexpected_provider(*_args):
+        calls["provider"] += 1
+        raise AssertionError("missing owner configuration must not call Replicate")
+
+    monkeypatch.setattr(ai_video, "_take_slot", unexpected_quota)
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+    client = _client(monkeypatch)
+    monkeypatch.delenv("CLIPFORGE_OWNER_KEY")
+
+    response = client.post(
+        "/api/ai-video",
+        json={"prompt": "A cinematic landscape at sunset"},
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    assert response.status_code == 503
+    assert calls == {"quota": 0, "provider": 0}
+
+
+def test_ai_video_cdn_download_never_receives_replicate_bearer_token(monkeypatch):
+    import io
+
+    captured = {}
+    mp4 = b"0000ftypisomtest-video"
+
+    class CapturingOpener:
+        def open(self, request, timeout):
+            captured["request"] = request
+            captured["timeout"] = timeout
+            return io.BytesIO(mp4)
+
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "secret-test-token-must-not-leak")
+    monkeypatch.setattr(ai_video, "_OPENER", CapturingOpener())
+
+    assert ai_video._download("https://replicate.delivery/video.mp4") == mp4
+
+    request = captured["request"]
+    assert captured["timeout"] == 60
+    assert request.get_header("Authorization") is None
+    assert request.unredirected_hdrs.get("Authorization") is None
