@@ -395,3 +395,26 @@ def test_ai_video_status_unknown_prediction_is_404_without_provider_lookup(monke
 
     assert response.status_code == 404
     assert calls == []
+
+
+def test_ai_video_file_unknown_prediction_is_404_without_provider_or_download(monkeypatch):
+    calls = []
+
+    def unexpected_provider(url, payload=None):
+        calls.append(("provider", url, payload))
+        raise AssertionError("unknown prediction IDs must not reach Replicate")
+
+    def unexpected_download(url):
+        calls.append(("download", url))
+        raise AssertionError("unknown prediction IDs must not start a download")
+
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {})
+    monkeypatch.setattr(ai_video, "_replicate", unexpected_provider)
+    monkeypatch.setattr(ai_video, "_download", unexpected_download)
+    response = _client(monkeypatch).get(
+        "/api/ai-video/abcdefghij/file",
+        headers={"x-clipforge-owner-key": OWNER_KEY},
+    )
+
+    assert response.status_code == 404
+    assert calls == []
