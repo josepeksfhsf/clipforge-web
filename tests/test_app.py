@@ -1,4 +1,5 @@
 """Run: pip install pytest httpx && python -m pytest (requires ffmpeg)."""
+import asyncio
 import json
 import subprocess
 import time
@@ -265,3 +266,27 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+@pytest.mark.parametrize("content_length", [None, "", "invalid", "-1", "1" * 21])
+def test_upload_preflight_rejects_missing_or_malformed_content_length(content_length):
+    # Exercise the middleware before multipart parsing; malformed requests must
+    # be rejected without invoking the downstream parser or creating a job.
+    from types import SimpleNamespace
+
+    headers = {} if content_length is None else {"content-length": content_length}
+    request = SimpleNamespace(
+        method="POST",
+        url=SimpleNamespace(path="/api/jobs"),
+        headers=headers,
+    )
+    downstream_called = False
+
+    async def call_next(_request):
+        nonlocal downstream_called
+        downstream_called = True
+        raise AssertionError("multipart parser must not run")
+
+    response = asyncio.run(main.reject_oversized_upload(request, call_next))
+    assert response.status_code == 411
+    assert downstream_called is False
