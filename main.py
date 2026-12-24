@@ -117,6 +117,14 @@ async def reject_oversized_upload(request,call_next):
     finally:
         incoming_slots.release()
 
+@app.middleware("http")
+async def prevent_job_response_caching(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/jobs/"):
+        response.headers["Cache-Control"] = "private, no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
 def command(args,timeout=240):
     p=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=timeout)
     if p.returncode:
