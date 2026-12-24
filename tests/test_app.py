@@ -221,9 +221,11 @@ def test_download_private_cache(client, tmp_path):
     assert mp4.status_code == 200
     assert mp4.content == payload
     assert mp4.headers["cache-control"] == "private, no-store"
+    assert mp4.headers["pragma"] == "no-cache"
     bundle = client.get(f"/api/jobs/{jid}/bundle")
     assert bundle.status_code == 200
     assert bundle.headers["cache-control"] == "private, no-store"
+    assert bundle.headers["pragma"] == "no-cache"
     import io
     import zipfile
     with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:

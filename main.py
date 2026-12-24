@@ -121,8 +121,15 @@ async def reject_oversized_upload(request,call_next):
 async def prevent_job_response_caching(request, call_next):
     response = await call_next(request)
     if request.url.path.startswith("/api/jobs/"):
-        response.headers["Cache-Control"] = "private, no-store, max-age=0"
-        response.headers["Pragma"] = "no-cache"
+        # Preserve stricter no-store headers already set by MP4/ZIP FileResponse.
+        directives = {
+            item.strip().split("=", 1)[0].lower()
+            for item in response.headers.get("Cache-Control", "").split(",")
+            if item.strip()
+        }
+        if "no-store" not in directives:
+            response.headers["Cache-Control"] = "private, no-store, max-age=0"
+        response.headers.setdefault("Pragma", "no-cache")
     return response
 
 def command(args,timeout=240):
