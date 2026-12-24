@@ -265,3 +265,33 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+def test_job_status_and_social_copy_are_never_cached(client, monkeypatch, tmp_path):
+    # Job metadata and generated copy may contain private creator content.
+    jid = "d" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    main.jobs[jid] = {
+        "status": "done", "progress": 100, "message": "ready",
+        "clips": [{"title": "private clip"}], "analysis": None,
+        "folder": str(folder), "created": time.time(), "copy_cache": {},
+        "topic_hint": "private topic",
+    }
+    status = client.get(f"/api/jobs/{jid}")
+    assert status.status_code == 200
+    assert status.headers["cache-control"] == "private, no-store, max-age=0"
+    assert status.headers["pragma"] == "no-cache"
+
+    monkeypatch.setattr(main, "create_social_copy", lambda *args: {"title": "private draft"})
+    body = {"number": 1, "platform": "youtube", "style": "intriga", "topic": "private topic"}
+    fresh = client.post(f"/api/jobs/{jid}/copy", json=body)
+    assert fresh.status_code == 200
+    assert fresh.json() == {"title": "private draft"}
+    assert fresh.headers["cache-control"] == "private, no-store, max-age=0"
+    assert fresh.headers["pragma"] == "no-cache"
+
+    cached = client.post(f"/api/jobs/{jid}/copy", json=body)
+    assert cached.status_code == 200
+    assert cached.json() == {"title": "private draft"}
+    assert cached.headers["cache-control"] == "private, no-store, max-age=0"
