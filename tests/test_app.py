@@ -269,7 +269,7 @@ def test_reject_unsafe_or_non_video_urls(client, url):
 
 def test_ai_video_cdn_download_never_receives_replicate_bearer(monkeypatch):
     monkeypatch.setenv("REPLICATE_API_TOKEN", "test-secret-token")
-    payload = b"\\x00\\x00\\x00\\x0cftypisom"
+    payload = b"\x00\x00\x00\x0cftypisom"
     seen = []
 
     class Reply:
