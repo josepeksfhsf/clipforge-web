@@ -197,9 +197,8 @@ def normalize_video_url(raw):
             if not VIDEO_ID.fullmatch(path.split("/")[2]):
                 raise HTTPException(400, "El enlace de YouTube no contiene un ID de video válido.")
         elif path.startswith("/clip/"):
-            pass  # Clip links may require special support from the platform
-        else:
-            raise HTTPException(400, "Pega un enlace a un video, Short o directo grabado de YouTube, no una lista ni un canal.")    return parsed._replace(scheme="https", netloc=host).geturl()
+            pass  # Clip links may require special support from the platform        else:
+            raise HTTPException(400, "Pega un enlace a un video, Short o directo grabado de YouTube, no una lista ni un canal.")\n    return parsed._replace(scheme="https", netloc=host).geturl()
 
 def set_status(j,**kw):
     with mutex:
@@ -397,8 +396,7 @@ def health():return {"status":"ok","service":"ClipForge Web","smart_analysis":Tr
 @app.get("/api/trends")
 def trends(region:str="CL"):
     if region not in REGIONS:
-        raise HTTPException(400,"Región no admitida.")
-    return fetch_trends(region)
+        raise HTTPException(400,"Región no admitida.")    return fetch_trends(region)
 @app.post("/api/jobs",status_code=202)
 async def create(url:str=Form(""),file:UploadFile|None=File(None),
                  length:int=Form(30),count:int=Form(2),title:str=Form(""),output_quality:str=Form("720"),framing:str=Form("crop"),
