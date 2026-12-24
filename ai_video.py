@@ -25,7 +25,8 @@ def _owner_key():
     return os.getenv("CLIPFORGE_OWNER_KEY","").strip()
 
 def ai_video_available():
-    return bool(_token() and len(_owner_key())>=16)
+    # A shared owner secret must have at least 256 bits of UTF-8 material.
+    return bool(_token() and len(_owner_key().encode("utf-8"))>=32)
 
 def _require_owner(request):
     if not ai_video_available():
