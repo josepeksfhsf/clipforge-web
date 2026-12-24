@@ -312,3 +312,27 @@ def test_upload_preflight_rejects_oversized_declared_body_before_parser():
     response = asyncio.run(main.reject_oversized_upload(request, call_next))
     assert response.status_code == 413
     assert downstream_called is False
+
+
+
+def test_upload_preflight_allows_exact_declared_size_limit():
+    # The inclusive boundary is valid: only sizes strictly above the budget
+    # should be rejected before multipart parsing.
+    from types import SimpleNamespace
+
+    request = SimpleNamespace(
+        method="POST",
+        url=SimpleNamespace(path="/api/jobs"),
+        headers={"content-length": str(main.MAX_BYTES + 1024 * 1024)},
+    )
+    downstream_called = False
+    expected = Response(status_code=204)
+
+    async def call_next(_request):
+        nonlocal downstream_called
+        downstream_called = True
+        return expected
+
+    response = asyncio.run(main.reject_oversized_upload(request, call_next))
+    assert response is expected
+    assert downstream_called is True
