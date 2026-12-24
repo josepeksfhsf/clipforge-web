@@ -265,3 +265,18 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+def test_security_headers_on_api_responses(client):
+    # Both successful and client-error responses must carry the same baseline
+    # browser protections; invalid region is rejected before any external lookup.
+    for path, expected_status in (
+        ("/api/social/integrations", 200),
+        ("/api/trends?region=INVALID", 400),
+    ):
+        response = client.get(path)
+        assert response.status_code == expected_status
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+        assert response.headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
