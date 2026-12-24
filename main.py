@@ -120,7 +120,9 @@ async def reject_oversized_upload(request,call_next):
 @app.middleware("http")
 async def prevent_job_response_caching(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/api/jobs/"):
+    job_path = request.url.path.rstrip("/")
+    if job_path == "/api/jobs" or job_path.startswith("/api/jobs/"):
+        # Include job creation (exact /api/jobs path) as well as job resources.
         # Preserve stricter no-store headers already set by MP4/ZIP FileResponse.
         directives = {
             item.strip().split("=", 1)[0].lower()
@@ -567,3 +569,4 @@ install_social_connections(app)
 install_ai_video(app)
 
 app.mount("/",StaticFiles(directory=str(BASE/"static"),html=True),name="site")
+
