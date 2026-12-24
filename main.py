@@ -452,7 +452,8 @@ def status(j:str):
         if j not in jobs:
             raise HTTPException(410,"Este trabajo se perdió tras un reinicio o despliegue del servidor. Vuelve a generarlo; si subiste un archivo, selecciónalo de nuevo.")
         d=jobs[j]
-        return {k:d[k] for k in ("status","progress","message","clips","analysis")}
+        payload={k:d[k] for k in ("status","progress","message","clips","analysis")}
+    return JSONResponse(payload,headers={"Cache-Control":"private, no-store, max-age=0","Pragma":"no-cache"})
 
 
 @app.get("/api/social/integrations")
@@ -488,7 +489,7 @@ def social_copy(j: str, params: dict = Body(...)):
         cached = job["copy_cache"].get(key)
         job_hint = job.get("topic_hint", "")
     if cached:
-        return cached
+        return JSONResponse(cached,headers={"Cache-Control":"private, no-store, max-age=0","Pragma":"no-cache"})
     try:
         result = create_social_copy(clip, platform, style, hint or job_hint)
     except Exception:
@@ -497,7 +498,7 @@ def social_copy(j: str, params: dict = Body(...)):
     with mutex:
         if j in jobs and len(jobs[j]["copy_cache"]) < 30:
             jobs[j]["copy_cache"][key] = result
-    return result
+    return JSONResponse(result,headers={"Cache-Control":"private, no-store, max-age=0","Pragma":"no-cache"})
 
 @app.get("/api/jobs/{j}/bundle")
 def download_all_clips(j:str):
