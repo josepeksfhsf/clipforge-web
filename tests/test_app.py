@@ -265,3 +265,51 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+def test_ai_video_cdn_download_never_receives_replicate_bearer(monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "test-secret-token")
+    payload = b"\\x00\\x00\\x00\\x0cftypisom"
+    seen = []
+
+    class Reply:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return payload
+
+    class Opener:
+        def open(self, request, timeout):
+            seen.append(request)
+            return Reply()
+
+    monkeypatch.setattr(ai_video, "_OPENER", Opener())
+    assert ai_video._download("https://replicate.delivery/test/video.mp4") == payload
+    assert len(seen) == 1
+    assert seen[0].get_header("Authorization") is None
+    assert seen[0].get_unredirected_header("Authorization") is None
+
+
+def test_ai_video_api_request_keeps_replicate_bearer(monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "test-secret-token")
+    seen = []
+
+    class Reply:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return b'{"id":"abcdefghij1234"}'
+
+    class Opener:
+        def open(self, request, timeout):
+            seen.append(request)
+            return Reply()
+
+    monkeypatch.setattr(ai_video, "_OPENER", Opener())
+    assert ai_video._replicate(ai_video.CREATE_URL, {"input": {"prompt": "test"}}) == {"id": "abcdefghij1234"}
+    assert len(seen) == 1
+    assert seen[0].get_unredirected_header("Authorization") == "Bearer test-secret-token"
