@@ -295,3 +295,24 @@ def test_job_status_and_social_copy_are_never_cached(client, monkeypatch, tmp_pa
     assert cached.status_code == 200
     assert cached.json() == {"title": "private draft"}
     assert cached.headers["cache-control"] == "private, no-store, max-age=0"
+
+
+
+def test_job_api_errors_are_never_cached(client):
+    # Error responses can reveal whether a job exists; intermediaries must not cache them.
+    missing = "e" * 32
+    status = client.get(f"/api/jobs/{missing}")
+    assert status.status_code == 410
+    assert status.headers["cache-control"] == "private, no-store, max-age=0"
+    assert status.headers["pragma"] == "no-cache"
+
+    copy = client.post(f"/api/jobs/{missing}/copy", json={
+        "number": 1, "platform": "youtube", "style": "intriga", "topic": ""
+    })
+    assert copy.status_code == 404
+    assert copy.headers["cache-control"] == "private, no-store, max-age=0"
+    assert copy.headers["pragma"] == "no-cache"
+
+    clip = client.get(f"/api/jobs/{missing}/clips/1")
+    assert clip.status_code == 404
+    assert clip.headers["cache-control"] == "private, no-store, max-age=0"
