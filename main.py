@@ -16,6 +16,16 @@ BASE=Path(__file__).parent
 ROOT=Path(tempfile.gettempdir())/"clipforge_web"
 ROOT.mkdir(exist_ok=True)
 app=FastAPI(title="ClipForge")
+
+@app.middleware("http")
+async def security_response_headers(request, call_next):
+    """Apply conservative browser security headers to API and static responses."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
 jobs={}
 mutex=threading.RLock()
 slot=threading.BoundedSemaphore(1)
