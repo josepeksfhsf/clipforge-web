@@ -24,6 +24,30 @@ ARCHIVE_MAX_BYTES=350*1024*1024
 JOB_TTL_SECONDS=3600
 JOB_SNAPSHOT_FIELDS=("status","progress","message","created","clips","analysis","topic_hint","output_quality")
 MAX_JOB_SNAPSHOT_BYTES=8*1024*1024
+
+def _read_job_snapshot(root, job_id):
+    """Read a snapshot through pinned directory descriptors without following symlinks."""
+    nofollow=getattr(os,"O_NOFOLLOW",0)
+    directory=getattr(os,"O_DIRECTORY",0)
+    root_fd=os.open(root,os.O_RDONLY|directory|nofollow)
+    try:
+        folder_fd=os.open(job_id,os.O_RDONLY|directory|nofollow,dir_fd=root_fd)
+        try:
+            snapshot_fd=os.open("status.json",os.O_RDONLY|nofollow,dir_fd=folder_fd)
+            try:
+                with os.fdopen(snapshot_fd,"rb") as handle:
+                    snapshot_fd=None
+                    raw=handle.read(MAX_JOB_SNAPSHOT_BYTES+1)
+                if len(raw)>MAX_JOB_SNAPSHOT_BYTES:
+                    return None
+                return json.loads(raw.decode("utf-8"))
+            finally:
+                if snapshot_fd is not None:
+                    os.close(snapshot_fd)
+        finally:
+            os.close(folder_fd)
+    finally:
+        os.close(root_fd)
 def _persist_job(job_id):
     """Persist the status in the instance's local volume, with atomic replacement.
 
@@ -46,16 +70,13 @@ def _persist_job(job_id):
 def _restore_local_jobs():
     """Recover completed jobs if the process restarts without losing /tmp."""
     for folder in ROOT.iterdir():
-        # Do not follow attacker-planted symlinks outside the recovery root.
-        if folder.is_symlink() or not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
+        if not re.fullmatch(r"[a-f0-9]{32}",folder.name):
             continue
-        path=folder/"status.json"
         try:
-            # A snapshot symlink could otherwise make recovery read arbitrary local files.
-            if path.is_symlink() or not path.is_file():continue
-            # Ignore oversized local snapshots before reading/decoding untrusted JSON.
-            if path.stat().st_size>MAX_JOB_SNAPSHOT_BYTES:continue
-            data=json.loads(path.read_text(encoding="utf-8"))
+            # Open root, job directory and snapshot with O_NOFOLLOW + dir_fd to
+            # prevent a symlink swap between path validation and file opening.
+            data=_read_job_snapshot(ROOT,folder.name)
+            if data is None:continue
             # Treat local snapshots as untrusted input: restore only the public allowlist.
             data={key:data[key] for key in JOB_SNAPSHOT_FIELDS if key in data}
             raw_created=data.get("created")
