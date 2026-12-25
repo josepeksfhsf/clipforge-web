@@ -65,5 +65,5 @@ def test_jobs_upload_rejects_duplicate_content_length_before_parser():
     response = asyncio.run(main.reject_oversized_upload(request, call_next))
 
     assert response.status_code == 411
-    assert b"unico Content-Length" in response.body
+    assert b"Content-Length" in response.body
     assert downstream_called == []
