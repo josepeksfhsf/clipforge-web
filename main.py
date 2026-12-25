@@ -142,18 +142,29 @@ threading.Thread(target=_cleanup_loop,daemon=True).start()
 
 @app.middleware("http")
 async def reject_oversized_upload(request,call_next):
-    if request.method!="POST" or request.url.path.rstrip("/")!="/api/jobs":
+    path=request.url.path.rstrip("/")
+    is_job_api=path=="/api/jobs" or path.startswith("/api/jobs/")
+    if not is_job_api:
         return await call_next(request)
+
+    def private_response(response):
+        # Job status, generated media and social-copy responses are user-specific.
+        # Apply this centrally so success and handled error responses share the policy.
+        response.headers["Cache-Control"]="private, no-store"
+        return response
+
+    if request.method!="POST" or path!="/api/jobs":
+        return private_response(await call_next(request))
     size=request.headers.get("content-length","")
     # Require a known request size for this beta; reject chunked uploads before parsing.
     if not size.isascii() or not size.isdigit() or len(size)>20:
-        return JSONResponse({"detail":"La subida requiere Content-Length válido."},status_code=411)
+        return private_response(JSONResponse({"detail":"La subida requiere Content-Length válido."},status_code=411))
     if int(size)>MAX_BYTES+1024*1024:
-        return JSONResponse({"detail":"El archivo supera los 500 MB."},status_code=413)
+        return private_response(JSONResponse({"detail":"El archivo supera los 500 MB."},status_code=413))
     if not incoming_slots.acquire(blocking=False):
-        return JSONResponse({"detail":"Servidor ocupado. Vuelve a intentar."},status_code=503)
+        return private_response(JSONResponse({"detail":"Servidor ocupado. Vuelve a intentar."},status_code=503))
     try:
-        return await call_next(request)
+        return private_response(await call_next(request))
     finally:
         incoming_slots.release()
 
