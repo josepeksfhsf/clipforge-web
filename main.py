@@ -108,7 +108,12 @@ async def reject_oversized_upload(request,call_next):
     # fixed-length multipart uploads; do not accept chunked transfer encoding.
     if request.headers.get("transfer-encoding"):
         return JSONResponse({"detail":"La subida debe usar Content-Length; no se admite Transfer-Encoding."},status_code=400)
-    size=request.headers.get("content-length","")
+    # Multiple Content-Length fields are ambiguous and can be interpreted
+    # differently by intermediaries; accept exactly one bounded length.
+    lengths=request.headers.getlist("content-length")
+    if len(lengths)!=1:
+        return JSONResponse({"detail":"La subida requiere un único Content-Length válido."},status_code=411)
+    size=lengths[0]
     # Require a known request size for this beta; reject chunked uploads before parsing.
     if not size.isascii() or not size.isdigit() or len(size)>20:
         return JSONResponse({"detail":"La subida requiere Content-Length válido."},status_code=411)
