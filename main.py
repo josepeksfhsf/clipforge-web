@@ -51,6 +51,8 @@ def _restore_local_jobs():
         try:
             if not path.is_file():continue
             data=json.loads(path.read_text(encoding="utf-8"))
+            # Treat local snapshots as untrusted input: restore only the public allowlist.
+            data={key:data[key] for key in JOB_SNAPSHOT_FIELDS if key in data}
             if time.time()-float(data["created"])>JOB_TTL_SECONDS:continue
             if data.get("status")=="done":
                 clips=data.get("clips",[])
