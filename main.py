@@ -53,7 +53,17 @@ def _restore_local_jobs():
             data=json.loads(path.read_text(encoding="utf-8"))
             # Treat local snapshots as untrusted input: restore only the public allowlist.
             data={key:data[key] for key in JOB_SNAPSHOT_FIELDS if key in data}
-            if time.time()-float(data["created"])>JOB_TTL_SECONDS:continue
+            raw_created=data.get("created")
+            if isinstance(raw_created,bool):
+                continue
+            try:
+                created=float(raw_created)
+            except (TypeError,ValueError,OverflowError):
+                continue
+            now=time.time()
+            # Reject corrupt/non-finite or implausibly future-dated snapshots.
+            if not math.isfinite(created) or created>now+300 or now-created>JOB_TTL_SECONDS:
+                continue
             if data.get("status")=="done":
                 clips=data.get("clips",[])
                 if not clips or any(not (folder/f"short_{i}.mp4").is_file()
