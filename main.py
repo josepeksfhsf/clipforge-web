@@ -1,4 +1,4 @@
-import json, math, os, re, shutil, subprocess, tempfile, threading, time, uuid, zipfile
+import json, math, os, re, shutil, stat, subprocess, tempfile, threading, time, uuid, zipfile
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from fastapi import FastAPI, Form, File, UploadFile, HTTPException, Body
@@ -33,8 +33,10 @@ def _read_job_snapshot(root, job_id):
     try:
         folder_fd=os.open(job_id,os.O_RDONLY|directory|nofollow,dir_fd=root_fd)
         try:
-            snapshot_fd=os.open("status.json",os.O_RDONLY|nofollow,dir_fd=folder_fd)
+            snapshot_fd=os.open("status.json",os.O_RDONLY|nofollow|getattr(os,"O_NONBLOCK",0),dir_fd=folder_fd)
             try:
+                if not stat.S_ISREG(os.fstat(snapshot_fd).st_mode):
+                    return None
                 with os.fdopen(snapshot_fd,"rb") as handle:
                     snapshot_fd=None
                     raw=handle.read(MAX_JOB_SNAPSHOT_BYTES+1)
