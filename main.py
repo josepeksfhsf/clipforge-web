@@ -1,7 +1,7 @@
 import json, math, os, re, shutil, stat, subprocess, tempfile, threading, time, uuid, zipfile
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
-from fastapi import FastAPI, Form, File, UploadFile, HTTPException, Body
+from fastapi import FastAPI, Form, File, UploadFile, HTTPException, Body, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from smart_engine import choose_clips, fetch_trends, REGIONS
@@ -485,7 +485,9 @@ async def create(url:str=Form(""),file:UploadFile|None=File(None),
     return {"id":j,"status":"queued"}
 
 @app.get("/api/jobs/{j}")
-def status(j:str):
+def status(j:str, response:Response):
+    # Job status contains private processing metadata; never let shared caches retain it.
+    response.headers["Cache-Control"]="private, no-store"
     if not re.fullmatch(r"[a-f0-9]{32}",j):
         raise HTTPException(404,"Identificador de trabajo inválido.")
     with mutex:
