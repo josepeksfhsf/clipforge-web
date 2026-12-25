@@ -104,6 +104,10 @@ threading.Thread(target=_cleanup_loop,daemon=True).start()
 async def reject_oversized_upload(request,call_next):
     if request.method!="POST" or request.url.path.rstrip("/")!="/api/jobs":
         return await call_next(request)
+    # Reject ambiguous HTTP message framing. The beta only accepts bounded,
+    # fixed-length multipart uploads; do not accept chunked transfer encoding.
+    if request.headers.get("transfer-encoding"):
+        return JSONResponse({"detail":"La subida debe usar Content-Length; no se admite Transfer-Encoding."},status_code=400)
     size=request.headers.get("content-length","")
     # Require a known request size for this beta; reject chunked uploads before parsing.
     if not size.isascii() or not size.isdigit() or len(size)>20:
