@@ -20,6 +20,7 @@ def test_persisted_job_snapshot_excludes_paths_and_private_caches(monkeypatch, t
         "topic_hint": "demo",
         "output_quality": "720",
         "folder": str(folder),
+        "source_path": private_path,
         "copy_cache": {"token": private_copy},
         "owner_key": "owner-secret-marker",
         "provider_token": "provider-secret-marker",
