@@ -19,7 +19,7 @@ def test_persisted_job_snapshot_excludes_paths_and_private_caches(monkeypatch, t
         "analysis": None,
         "topic_hint": "demo",
         "output_quality": "720",
-        "folder": private_path,
+        "folder": str(folder),
         "copy_cache": {"token": private_copy},
         "owner_key": "owner-secret-marker",
         "provider_token": "provider-secret-marker",
@@ -29,9 +29,6 @@ def test_persisted_job_snapshot_excludes_paths_and_private_caches(monkeypatch, t
     main._persist_job(job_id)
 
     snapshot_path = folder / "status.json"
-    # _persist_job writes under the job's folder, so point the job to this fixture.
-    job["folder"] = str(folder)
-    main._persist_job(job_id)
     snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
 
     assert set(snapshot) == set(main.JOB_SNAPSHOT_FIELDS)
