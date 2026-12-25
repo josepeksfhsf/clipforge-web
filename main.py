@@ -23,6 +23,7 @@ archive_lock=threading.Lock()
 ARCHIVE_MAX_BYTES=350*1024*1024
 JOB_TTL_SECONDS=3600
 JOB_SNAPSHOT_FIELDS=("status","progress","message","created","clips","analysis","topic_hint","output_quality")
+MAX_JOB_SNAPSHOT_BYTES=8*1024*1024
 def _persist_job(job_id):
     """Persist the status in the instance's local volume, with atomic replacement.
 
@@ -50,6 +51,8 @@ def _restore_local_jobs():
         path=folder/"status.json"
         try:
             if not path.is_file():continue
+            # Ignore oversized local snapshots before reading/decoding untrusted JSON.
+            if path.stat().st_size>MAX_JOB_SNAPSHOT_BYTES:continue
             data=json.loads(path.read_text(encoding="utf-8"))
             # Treat local snapshots as untrusted input: restore only the public allowlist.
             data={key:data[key] for key in JOB_SNAPSHOT_FIELDS if key in data}
