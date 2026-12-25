@@ -79,3 +79,31 @@ def test_upload_allows_declared_size_at_or_below_limit_and_releases_slot(
     assert response.status_code == 202
     assert slot.acquired == 1
     assert slot.released == 1
+
+
+
+def test_upload_releases_slot_when_downstream_processing_raises(monkeypatch):
+    monkeypatch.setattr(main, "MAX_BYTES", 100)
+
+    class Slot:
+        acquired = 0
+        released = 0
+
+        def acquire(self, blocking=False):
+            self.acquired += 1
+            return True
+
+        def release(self):
+            self.released += 1
+
+    slot = Slot()
+    monkeypatch.setattr(main, "incoming_slots", slot)
+
+    async def call_next(_request):
+        raise RuntimeError("multipart processing failed")
+
+    with pytest.raises(RuntimeError, match="multipart processing failed"):
+        asyncio.run(main.reject_oversized_upload(_request(50), call_next))
+
+    assert slot.acquired == 1
+    assert slot.released == 1
