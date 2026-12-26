@@ -37,7 +37,7 @@ class FakeOpener:
     "payload",
     [
         b"x" * 17,                 # one byte over the configured limit
-        b"not-a-valid-mp4-file",   # bounded but invalid media signature
+        b"bad!xxxx1234",            # 12 bytes, but no MP4 ftyp signature
     ],
 )
 def test_rejected_download_is_bounded_and_releases_slot(monkeypatch, payload):
