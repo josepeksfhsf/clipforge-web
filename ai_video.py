@@ -5,6 +5,7 @@ import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -59,6 +60,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 _OPENER=urllib.request.build_opener(_NoRedirect())
 
+class _ProviderRejected(Exception):
+    """Replicate returned a definite client rejection; no prediction was accepted."""
+
 def _replicate(url,payload=None):
     req=urllib.request.Request(url,data=None if payload is None else json.dumps(payload).encode("utf-8"),
         headers={"Content-Type":"application/json","Accept":"application/json"},
@@ -69,6 +73,10 @@ def _replicate(url,payload=None):
             result=json.loads(reply.read(1024*1024+1))
         if not isinstance(result,dict):raise ValueError("invalid response")
         return result
+    except urllib.error.HTTPError as exc:
+        if 400 <= exc.code < 500:
+            raise _ProviderRejected() from None
+        raise HTTPException(502,"Replicate no respondió bien. Revisa la configuración y el saldo.") from None
     except (OSError,ValueError):
         raise HTTPException(502,"Replicate no respondió bien. Revisa la configuración y el saldo.") from None
 
@@ -112,10 +120,10 @@ def install_ai_video(app):
         reservation=_take_slot()
         try:
             result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
-        except Exception:
-            # The provider call failed, so this request did not create a billable prediction.
+        except _ProviderRejected:
+            # A definite provider-side 4xx means no prediction was accepted.
             _release_slot(reservation)
-            raise
+            raise HTTPException(502,"Replicate rechazó la solicitud; puedes volver a intentarlo.") from None
         pid=result.get("id")
         if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
             raise HTTPException(502,"Replicate no confirmó la generación.")
