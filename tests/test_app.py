@@ -265,3 +265,19 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+@pytest.mark.parametrize("content_length", ["NaN", "-1", "9" * 21])
+def test_invalid_content_length_rejected_before_multipart_parse(client, content_length):
+    # The middleware must reject an untrustworthy size before FastAPI parses multipart data.
+    response = client.post(
+        "/api/jobs",
+        content=b"not-a-valid-multipart-body",
+        headers={
+            "content-type": "multipart/form-data; boundary=clipforge-test",
+            "content-length": content_length,
+        },
+    )
+    assert response.status_code == 411
+    assert response.json()["detail"] == "La subida requiere Content-Length válido."
+    assert not main.jobs
