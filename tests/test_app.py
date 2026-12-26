@@ -289,3 +289,34 @@ def test_duplicate_content_length_rejected_before_body_parsing():
     response = asyncio.run(main.reject_oversized_upload(request, should_not_parse))
     assert response.status_code == 400
     assert b"duplicado" in response.body
+
+
+def test_ai_video_failed_provider_request_refunds_daily_quota(client,monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-123")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
+    monkeypatch.setattr(ai_video,"_CALLS",[])
+    attempts=[]
+
+    def flaky_provider(url,payload=None):
+        attempts.append(payload)
+        if len(attempts)==1:
+            raise ai_video.HTTPException(502,"provider unavailable")
+        return {"id":"abcdefghij1234","status":"starting"}
+
+    monkeypatch.setattr(ai_video,"_replicate",flaky_provider)
+    headers={"x-clipforge-owner-key":"clave-larga-de-prueba-123"}
+    body={"prompt":"un zorro en la nieve"}
+
+    failed=client.post("/api/ai-video",json=body,headers=headers)
+    assert failed.status_code==502
+    assert ai_video._CALLS==[]
+
+    retried=client.post("/api/ai-video",json=body,headers=headers)
+    assert retried.status_code==202, retried.text
+    assert retried.json()=={"id":"abcdefghij1234"}
+    assert len(ai_video._CALLS)==1
+
+    limited=client.post("/api/ai-video",json=body,headers=headers)
+    assert limited.status_code==429
+    assert len(attempts)==2
