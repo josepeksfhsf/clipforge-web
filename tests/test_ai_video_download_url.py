@@ -1,4 +1,4 @@
-""""Regression tests for the AI-video download URL allowlist."""
+"""Regression tests for the AI-video download URL allowlist."""
 
 import pytest
 from fastapi import HTTPException
@@ -32,7 +32,8 @@ def test_ai_video_download_rejects_untrusted_url_before_network(monkeypatch, url
 
 
 def test_ai_video_download_accepts_exact_cdn_host_without_forwarding_api_token(monkeypatch):
-    expected = b"\\x00\\x00\\x00\\x0cftypmp42"
+    # A valid minimal MP4 file signature: bytes 4-7 must be the literal ftyp marker.
+    expected = b"\x00\x00\x00\x0cftypmp42"
 
     class Reply:
         def __enter__(self):
@@ -54,4 +55,3 @@ def test_ai_video_download_accepts_exact_cdn_host_without_forwarding_api_token(m
     monkeypatch.setattr(ai_video, "_OPENER", NoNetwork())
 
     assert ai_video._download("https://replicate.delivery/video.mp4") == expected
-"
