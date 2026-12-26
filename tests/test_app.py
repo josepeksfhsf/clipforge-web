@@ -342,3 +342,16 @@ def test_ai_video_ambiguous_provider_failure_keeps_daily_quota(client,monkeypatc
     assert len(ai_video._CALLS)==1
     limited=client.post("/api/ai-video",json=body,headers=headers)
     assert limited.status_code==429
+
+
+def test_job_status_is_not_cacheable(client, tmp_path):
+    jid = "d" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    main.jobs[jid] = {"status": "working", "progress": 25, "message": "Procesando",
+                      "clips": [], "analysis": None, "folder": str(folder),
+                      "created": time.time()}
+    response = client.get(f"/api/jobs/{jid}")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["pragma"] == "no-cache"

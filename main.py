@@ -2,7 +2,7 @@ import json, math, os, re, shutil, subprocess, tempfile, threading, time, uuid, 
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from fastapi import FastAPI, Form, File, UploadFile, HTTPException, Body
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from smart_engine import choose_clips, fetch_trends, REGIONS
 from social_studio import create_social_copy, PLATFORMS, STYLES
@@ -459,13 +459,17 @@ async def create(url:str=Form(""),file:UploadFile|None=File(None),
     return {"id":j,"status":"queued"}
 
 @app.get("/api/jobs/{j}")
-def status(j:str):
+def status(j:str,response:Response):
+    # Job metadata can contain private progress and generated clip URLs.
+    # Never allow browsers or shared intermediaries to cache it.
     if not re.fullmatch(r"[a-f0-9]{32}",j):
         raise HTTPException(404,"Identificador de trabajo inválido.")
     with mutex:
         if j not in jobs:
             raise HTTPException(410,"Este trabajo se perdió tras un reinicio o despliegue del servidor. Vuelve a generarlo; si subiste un archivo, selecciónalo de nuevo.")
         d=jobs[j]
+        response.headers["Cache-Control"]="private, no-store"
+        response.headers["Pragma"]="no-cache"
         return {k:d[k] for k in ("status","progress","message","clips","analysis")}
 
 
