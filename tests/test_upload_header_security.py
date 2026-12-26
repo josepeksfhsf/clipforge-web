@@ -56,6 +56,9 @@ def test_duplicate_content_length_variants_are_rejected_before_parser(headers):
     [(b"content-length", b"10 ")],
     [(b"content-length", b"999999999999999999999")],
     [(b"content-length", b"\xff")],
+    [(b"content-length", b"1\xff0")],
+    [(b"content-length", b"10\xff")],
+    [(b"content-length", b"\xff10")],
 ])
 def test_missing_or_malformed_content_length_rejected_before_parser(headers, monkeypatch):
     class NeverAcquire:
