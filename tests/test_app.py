@@ -355,3 +355,14 @@ def test_job_status_is_not_cacheable(client, tmp_path):
     assert response.status_code == 200
     assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["pragma"] == "no-cache"
+
+
+@pytest.mark.parametrize("path,expected_status", [
+    ("/api/jobs/not-a-valid-id", 404),
+    ("/api/jobs/" + "e" * 32, 410),
+])
+def test_job_status_errors_are_not_cacheable(client, path, expected_status):
+    response = client.get(path)
+    assert response.status_code == expected_status
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["pragma"] == "no-cache"
