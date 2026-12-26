@@ -73,6 +73,27 @@ def test_missing_or_malformed_content_length_rejected_before_parser(headers, mon
     assert response.status_code == 411
 
 
+@pytest.mark.parametrize("transfer_encoding", [b"chunked", b"gzip, chunked"])
+def test_content_length_with_transfer_encoding_is_rejected_before_parser(transfer_encoding, monkeypatch):
+    class NeverAcquire:
+        def acquire(self, blocking=False):
+            pytest.fail("Conflicting HTTP framing must be rejected before reserving an upload slot")
+
+    monkeypatch.setattr(main, "incoming_slots", NeverAcquire())
+    request = make_request([
+        (b"content-length", b"10"),
+        (b"transfer-encoding", transfer_encoding),
+    ])
+
+    async def parser(_request):
+        pytest.fail("Conflicting HTTP framing must be rejected before multipart parsing")
+
+    response = asyncio.run(main.reject_oversized_upload(request, parser))
+
+    assert response.status_code == 400
+    assert b"ambiguo" in response.body
+
+
 def test_single_content_length_continues_to_next_middleware(monkeypatch):
     class Slot:
         acquired = 0
