@@ -301,7 +301,7 @@ def test_ai_video_failed_provider_request_refunds_daily_quota(client,monkeypatch
     def flaky_provider(url,payload=None):
         attempts.append(payload)
         if len(attempts)==1:
-            raise ai_video.HTTPException(502,"provider unavailable")
+            raise ai_video._ProviderRejected()
         return {"id":"abcdefghij1234","status":"starting"}
 
     monkeypatch.setattr(ai_video,"_replicate",flaky_provider)
@@ -320,3 +320,25 @@ def test_ai_video_failed_provider_request_refunds_daily_quota(client,monkeypatch
     limited=client.post("/api/ai-video",json=body,headers=headers)
     assert limited.status_code==429
     assert len(attempts)==2
+
+
+def test_ai_video_ambiguous_provider_failure_keeps_daily_quota(client,monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-123")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
+    monkeypatch.setattr(ai_video,"_CALLS",[])
+
+    def timed_out_provider(url,payload=None):
+        raise ai_video.HTTPException(502,"provider response was ambiguous")
+
+    monkeypatch.setattr(ai_video,"_replicate",timed_out_provider)
+    headers={"x-clipforge-owner-key":"clave-larga-de-prueba-123"}
+    body={"prompt":"un zorro en la nieve"}
+
+    failed=client.post("/api/ai-video",json=body,headers=headers)
+    assert failed.status_code==502
+    # A timeout/5xx may happen after provider acceptance; do not refund and risk
+    # creating a second billable prediction on retry.
+    assert len(ai_video._CALLS)==1
+    limited=client.post("/api/ai-video",json=body,headers=headers)
+    assert limited.status_code==429
