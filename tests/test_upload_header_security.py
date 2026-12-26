@@ -118,3 +118,40 @@ def test_single_content_length_continues_to_next_middleware(monkeypatch):
     assert response.status_code == 202
     assert slot.acquired == 1
     assert slot.released == 1
+
+
+@pytest.mark.parametrize(
+    "size,expected_status",
+    [
+        (main.MAX_BYTES + 1024 * 1024, 202),
+        (main.MAX_BYTES + 1024 * 1024 + 1, 413),
+    ],
+)
+def test_upload_content_length_enforces_exact_body_limit(size, expected_status, monkeypatch):
+    class Slot:
+        acquired = 0
+        released = 0
+
+        def acquire(self, blocking=False):
+            self.acquired += 1
+            return True
+
+        def release(self):
+            self.released += 1
+
+    slot = Slot()
+    monkeypatch.setattr(main, "incoming_slots", slot)
+    request = make_request([(b"content-length", str(size).encode("ascii"))])
+
+    async def next_handler(_request):
+        return Response(status_code=202)
+
+    response = asyncio.run(main.reject_oversized_upload(request, next_handler))
+
+    assert response.status_code == expected_status
+    if expected_status == 413:
+        assert slot.acquired == 0
+        assert slot.released == 0
+    else:
+        assert slot.acquired == 1
+        assert slot.released == 1
