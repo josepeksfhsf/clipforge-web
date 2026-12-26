@@ -265,3 +265,27 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+def test_duplicate_content_length_rejected_before_body_parsing():
+    import asyncio
+    from starlette.requests import Request
+
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": "POST", "scheme": "http", "path": "/api/jobs",
+        "raw_path": b"/api/jobs", "query_string": b"",
+        "headers": [
+            (b"content-length", b"10"),
+            (b"content-length", b"10"),
+        ],
+        "client": ("127.0.0.1", 12345), "server": ("testserver", 80),
+    }
+    request = Request(scope)
+
+    async def should_not_parse(_request):
+        pytest.fail("Duplicate Content-Length must be rejected before body parsing")
+
+    response = asyncio.run(main.reject_oversized_upload(request, should_not_parse))
+    assert response.status_code == 400
+    assert b"duplicado" in response.body
