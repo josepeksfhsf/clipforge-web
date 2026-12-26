@@ -72,13 +72,14 @@ def _download(url):
     try:
         parsed=urllib.parse.urlparse(url)
         host=parsed.hostname or ""
+        # The video URL is public CDN content; never forward the Replicate API token
+        # to arbitrary subdomains or hosts that merely share a suffix.
         if (parsed.scheme!="https" or parsed.username is not None or parsed.password is not None
-                or parsed.port is not None or not (host=="replicate.delivery" or host.endswith(".replicate.delivery"))):
+                or parsed.port is not None or host!="replicate.delivery"):
             raise ValueError("host")
     except ValueError:
         raise HTTPException(502,"La dirección del video no es válida.") from None
     req=urllib.request.Request(url)
-    req.add_unredirected_header("Authorization","Bearer "+_token())
     if not _DOWNLOAD_SLOT.acquire(blocking=False):
         raise HTTPException(503,"Ya hay una descarga de video IA en curso.")
     try:
