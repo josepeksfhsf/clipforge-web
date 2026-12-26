@@ -1,4 +1,4 @@
-"""Regression tests for the AI-video download URL allowlist."""
+""""Regression tests for the AI-video download URL allowlist."""
 
 import pytest
 from fastapi import HTTPException
@@ -14,6 +14,9 @@ import ai_video
         "https://replicate.delivery@attacker.example/video.mp4",
         "https://replicate.delivery:443/video.mp4",
         "https://cdn.replicate.delivery/video.mp4",
+        "https://replicate.delivery./video.mp4",
+        "https://replicate%2edelivery/video.mp4",
+        "https://replicate。delivery/video.mp4",
     ],
 )
 def test_ai_video_download_rejects_untrusted_url_before_network(monkeypatch, url):
@@ -29,7 +32,7 @@ def test_ai_video_download_rejects_untrusted_url_before_network(monkeypatch, url
 
 
 def test_ai_video_download_accepts_exact_cdn_host_without_forwarding_api_token(monkeypatch):
-    expected = b"\x00\x00\x00\x0cftypmp42"
+    expected = b"\\x00\\x00\\x00\\x0cftypmp42"
 
     class Reply:
         def __enter__(self):
@@ -51,3 +54,4 @@ def test_ai_video_download_accepts_exact_cdn_host_without_forwarding_api_token(m
     monkeypatch.setattr(ai_video, "_OPENER", NoNetwork())
 
     assert ai_video._download("https://replicate.delivery/video.mp4") == expected
+"
