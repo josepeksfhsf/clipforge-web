@@ -6,7 +6,7 @@ def test_download_does_not_forward_replicate_bearer_to_cdn(monkeypatch):
     class FakeReply:
         def __enter__(self): return self
         def __exit__(self, *args): return False
-        def read(self, limit): return b"\\x00\\x00\\x00\\x00ftypisom"
+        def read(self, limit): return b"\x00\x00\x00\x00ftypisom"
 
     class InspectingOpener:
         def open(self, request, timeout):
@@ -105,7 +105,7 @@ def test_download_caps_read_and_rejects_oversized_mp4(monkeypatch):
         def __exit__(self, *args): return False
         def read(self, limit):
             assert limit == 13
-            return b"\\x00\\x00\\x00\\x00ftyp" + b"12345"
+            return b"\x00\x00\x00\x00ftyp" + b"12345"
 
     class InspectingOpener:
         def open(self, request, timeout):
