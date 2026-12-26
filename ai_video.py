@@ -43,6 +43,15 @@ def _take_slot():
         if len(_CALLS)>=limit:
             raise HTTPException(429,"Se alcanzó el límite diario de videos con IA.")
         _CALLS.append(now)
+        return now
+
+def _release_slot(reservation):
+    """Refund a local quota reservation when the provider did not accept the request."""
+    with _LOCK:
+        try:
+            _CALLS.remove(reservation)
+        except ValueError:
+            pass
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):
@@ -100,8 +109,13 @@ def install_ai_video(app):
         prompt=" ".join(raw.split()) if isinstance(raw,str) else ""
         if not 3<=len(prompt)<=800:
             raise HTTPException(400,"Describe el video con 3 a 800 caracteres.")
-        _take_slot()
-        result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
+        reservation=_take_slot()
+        try:
+            result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
+        except Exception:
+            # The provider call failed, so this request did not create a billable prediction.
+            _release_slot(reservation)
+            raise
         pid=result.get("id")
         if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
             raise HTTPException(502,"Replicate no confirmó la generación.")
