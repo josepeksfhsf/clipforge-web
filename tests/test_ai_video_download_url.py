@@ -13,6 +13,7 @@ import ai_video
         "https://replicate.delivery.evil.example/video.mp4",
         "https://replicate.delivery@attacker.example/video.mp4",
         "https://replicate.delivery:443/video.mp4",
+        "https://cdn.replicate.delivery/video.mp4",
     ],
 )
 def test_ai_video_download_rejects_untrusted_url_before_network(monkeypatch, url):
@@ -25,3 +26,28 @@ def test_ai_video_download_rejects_untrusted_url_before_network(monkeypatch, url
         ai_video._download(url)
 
     assert exc.value.status_code == 502
+
+
+def test_ai_video_download_accepts_exact_cdn_host_without_forwarding_api_token(monkeypatch):
+    expected = b"\x00\x00\x00\x0cftypmp42"
+
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, limit):
+            return expected
+
+    class NoNetwork:
+        def open(self, request, timeout):
+            assert request.full_url == "https://replicate.delivery/video.mp4"
+            assert request.get_header("Authorization") is None
+            return Reply()
+
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "must-not-be-forwarded")
+    monkeypatch.setattr(ai_video, "_OPENER", NoNetwork())
+
+    assert ai_video._download("https://replicate.delivery/video.mp4") == expected
