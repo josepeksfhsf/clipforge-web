@@ -8,7 +8,7 @@ def test_download_does_not_forward_replicate_bearer_to_cdn(monkeypatch):
     class Reply:
         def __enter__(self): return self
         def __exit__(self, *args): return False
-        def read(self, limit): return b"\\x00\\x00\\x00\\x00ftypisom"
+        def read(self, limit): return b"\x00\x00\x00\x00ftypisom"
 
     class InspectingOpener:
         def open(self, request, timeout):
