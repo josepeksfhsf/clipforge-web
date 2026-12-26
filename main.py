@@ -104,9 +104,15 @@ threading.Thread(target=_cleanup_loop,daemon=True).start()
 async def reject_oversized_upload(request,call_next):
     if request.method!="POST" or request.url.path.rstrip("/")!="/api/jobs":
         return await call_next(request)
-    raw_lengths=[value for name,value in request.scope.get("headers",[]) if name.lower()==b"content-length"]
-    # Duplicate Content-Length values are ambiguous across HTTP stacks and can
-    # enable request-smuggling/parser disagreement. Fail closed before parsing.
+    raw_headers=request.scope.get("headers",[])
+    raw_lengths=[value for name,value in raw_headers if name.lower()==b"content-length"]
+    raw_transfer_encodings=[value for name,value in raw_headers if name.lower()==b"transfer-encoding"]
+    # Content-Length and Transfer-Encoding together create ambiguous HTTP
+    # message framing across proxies and ASGI servers (request smuggling).
+    # Reject the conflict before parsing multipart or reserving an upload slot.
+    if raw_lengths and raw_transfer_encodings:
+        return JSONResponse({"detail":"La subida contiene encuadre HTTP ambiguo."},status_code=400)
+    # Duplicate Content-Length values are ambiguous across HTTP stacks.
     if len(raw_lengths)>1:
         return JSONResponse({"detail":"La subida contiene Content-Length duplicado."},status_code=400)
     size=raw_lengths[0].decode("ascii","ignore") if raw_lengths else ""
