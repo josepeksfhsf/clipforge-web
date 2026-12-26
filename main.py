@@ -104,7 +104,12 @@ threading.Thread(target=_cleanup_loop,daemon=True).start()
 async def reject_oversized_upload(request,call_next):
     if request.method!="POST" or request.url.path.rstrip("/")!="/api/jobs":
         return await call_next(request)
-    size=request.headers.get("content-length","")
+    raw_lengths=[value for name,value in request.scope.get("headers",[]) if name.lower()==b"content-length"]
+    # Duplicate Content-Length values are ambiguous across HTTP stacks and can
+    # enable request-smuggling/parser disagreement. Fail closed before parsing.
+    if len(raw_lengths)>1:
+        return JSONResponse({"detail":"La subida contiene Content-Length duplicado."},status_code=400)
+    size=raw_lengths[0].decode("ascii","ignore") if raw_lengths else ""
     # Require a known request size for this beta; reject chunked uploads before parsing.
     if not size.isascii() or not size.isdigit() or len(size)>20:
         return JSONResponse({"detail":"La subida requiere Content-Length válido."},status_code=411)

@@ -1,0 +1,75 @@
+"""Regression tests for ambiguous upload framing headers.
+
+These tests exercise the ASGI middleware directly so the HTTP client/proxy layer
+cannot normalize duplicate headers before ClipForge sees them.
+"""
+import asyncio
+
+import pytest
+from starlette.requests import Request
+from starlette.responses import Response
+
+import main
+
+
+def make_request(headers):
+    return Request({
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/jobs",
+        "raw_path": b"/api/jobs",
+        "query_string": b"",
+        "headers": headers,
+        "client": ("127.0.0.1", 12345),
+        "server": ("testserver", 80),
+    })
+
+
+@pytest.mark.parametrize("headers", [
+    [(b"content-length", b"10"), (b"content-length", b"10")],
+    [(b"content-length", b"10"), (b"content-length", b"11")],
+    [(b"Content-Length", b"10"), (b"cOnTeNt-LeNgTh", b"11")],
+])
+def test_duplicate_content_length_variants_are_rejected_before_parser(headers):
+    request = make_request(headers)
+    called = False
+
+    async def parser(_request):
+        nonlocal called
+        called = True
+        pytest.fail("The multipart/parser stage must not run for duplicate lengths")
+
+    response = asyncio.run(main.reject_oversized_upload(request, parser))
+
+    assert response.status_code == 400
+    assert b"duplicado" in response.body
+    assert called is False
+
+
+def test_single_content_length_continues_to_next_middleware(monkeypatch):
+    class Slot:
+        acquired = 0
+        released = 0
+
+        def acquire(self, blocking=False):
+            self.acquired += 1
+            return True
+
+        def release(self):
+            self.released += 1
+
+    slot = Slot()
+    monkeypatch.setattr(main, "incoming_slots", slot)
+    request = make_request([(b"content-length", b"10")])
+
+    async def next_handler(_request):
+        return Response(status_code=202)
+
+    response = asyncio.run(main.reject_oversized_upload(request, next_handler))
+
+    assert response.status_code == 202
+    assert slot.acquired == 1
+    assert slot.released == 1
