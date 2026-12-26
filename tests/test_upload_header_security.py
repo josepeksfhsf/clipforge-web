@@ -49,6 +49,30 @@ def test_duplicate_content_length_variants_are_rejected_before_parser(headers):
     assert called is False
 
 
+@pytest.mark.parametrize("headers", [
+    [],
+    [(b"content-length", b"+10")],
+    [(b"content-length", b" 10")],
+    [(b"content-length", b"10 ")],
+    [(b"content-length", b"999999999999999999999")],
+    [(b"content-length", b"\xff")],
+])
+def test_missing_or_malformed_content_length_rejected_before_parser(headers, monkeypatch):
+    class NeverAcquire:
+        def acquire(self, blocking=False):
+            pytest.fail("Invalid framing must be rejected before reserving an upload slot")
+
+    monkeypatch.setattr(main, "incoming_slots", NeverAcquire())
+    request = make_request(headers)
+
+    async def parser(_request):
+        pytest.fail("Invalid framing must be rejected before multipart parsing")
+
+    response = asyncio.run(main.reject_oversized_upload(request, parser))
+
+    assert response.status_code == 411
+
+
 def test_single_content_length_continues_to_next_middleware(monkeypatch):
     class Slot:
         acquired = 0
