@@ -115,7 +115,10 @@ async def reject_oversized_upload(request,call_next):
     # Duplicate Content-Length values are ambiguous across HTTP stacks.
     if len(raw_lengths)>1:
         return JSONResponse({"detail":"La subida contiene Content-Length duplicado."},status_code=400)
-    size=raw_lengths[0].decode("ascii","ignore") if raw_lengths else ""
+    try:
+        size=raw_lengths[0].decode("ascii") if raw_lengths else ""
+    except UnicodeDecodeError:
+        return JSONResponse({"detail":"La subida requiere Content-Length válido."},status_code=411)
     # Require a known request size for this beta; reject chunked uploads before parsing.
     if not size.isascii() or not size.isdigit() or len(size)>20:
         return JSONResponse({"detail":"La subida requiere Content-Length válido."},status_code=411)
