@@ -1,0 +1,48 @@
+"""Regression tests for resilient recovery of local job snapshots."""
+import json
+import time
+
+import main
+
+
+def test_restore_skips_valid_json_with_wrong_top_level_type(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    main.jobs.clear()
+    for name, payload in (
+        ("a" * 32, []),
+        ("b" * 32, None),
+        ("c" * 32, "not-an-object"),
+        ("d" * 32, {"created": "not-a-timestamp", "status": "done"}),
+        ("e" * 32, {"created": float("nan"), "status": "done"}),
+    ):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "status.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    main._restore_local_jobs()
+
+    assert main.jobs == {}
+
+
+def test_restore_keeps_valid_completed_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    main.jobs.clear()
+    name = "f" * 32
+    folder = tmp_path / name
+    folder.mkdir()
+    (folder / "short_1.mp4").write_bytes(b"synthetic")
+    snapshot = {
+        "status": "done",
+        "progress": 100,
+        "message": "ready",
+        "created": time.time(),
+        "clips": [{}],
+        "analysis": None,
+    }
+    (folder / "status.json").write_text(json.dumps(snapshot), encoding="utf-8")
+
+    main._restore_local_jobs()
+
+    assert main.jobs[name]["status"] == "done"
+    assert main.jobs[name]["folder"] == str(folder)
+    assert main.jobs[name]["copy_cache"] == {}
