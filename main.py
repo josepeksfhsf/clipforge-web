@@ -118,12 +118,28 @@ async def reject_oversized_upload(request,call_next):
         return await call_next(request)
     size=request.headers.get("content-length","")
     # Require a known request size for this beta; reject chunked uploads before parsing.
+    rejection_headers = {
+        "Cache-Control": "private, no-store",
+        "Pragma": "no-cache",
+    }
     if not size.isascii() or not size.isdigit() or len(size)>20:
-        return JSONResponse({"detail":"La subida requiere Content-Length válido."},status_code=411)
+        return JSONResponse(
+            {"detail":"La subida requiere Content-Length válido."},
+            status_code=411,
+            headers=rejection_headers,
+        )
     if int(size)>MAX_BYTES+1024*1024:
-        return JSONResponse({"detail":"El archivo supera los 500 MB."},status_code=413)
+        return JSONResponse(
+            {"detail":"El archivo supera los 500 MB."},
+            status_code=413,
+            headers=rejection_headers,
+        )
     if not incoming_slots.acquire(blocking=False):
-        return JSONResponse({"detail":"Servidor ocupado. Vuelve a intentar."},status_code=503)
+        return JSONResponse(
+            {"detail":"Servidor ocupado. Vuelve a intentar."},
+            status_code=503,
+            headers=rejection_headers,
+        )
     try:
         return await call_next(request)
     finally:
