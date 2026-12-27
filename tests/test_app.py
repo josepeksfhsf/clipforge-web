@@ -109,8 +109,14 @@ def test_youtube_no_duplicates_or_cross_session_status(client,monkeypatch,tmp_pa
     assert first.status_code==202, first.text
     assert client.post("/api/publish/youtube",json=body,headers=headers("uno")).status_code==409
     url="/api/publish/youtube/uploads/"+first.json()["upload_id"]
-    assert client.get(url,headers=headers("uno")).status_code==200
-    assert client.get(url,headers=headers("otro")).status_code==404
+    owner_status = client.get(url,headers=headers("uno"))
+    assert owner_status.status_code == 200
+    assert owner_status.headers["cache-control"] == "private, no-store"
+    assert owner_status.headers["pragma"] == "no-cache"
+    other_status = client.get(url,headers=headers("otro"))
+    assert other_status.status_code == 404
+    assert other_status.headers["cache-control"] == "private, no-store"
+    assert other_status.headers["pragma"] == "no-cache"
     batch={**body,"style":"intriga"}
     assert client.post("/api/publish/youtube/batch",json=batch,headers=headers("uno")).status_code==409
 
