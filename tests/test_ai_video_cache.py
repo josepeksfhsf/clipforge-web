@@ -98,7 +98,7 @@ def test_ai_video_download_does_not_forward_replicate_api_token(monkeypatch):
         def __exit__(self, *args):
             return False
         def read(self, limit):
-            return b"\\x00\\x00\\x00\\x18ftypisom00000000"
+            return bytes([0, 0, 0, 24]) + b"ftypisom00000000"
 
     class FakeOpener:
         def open(self, request, timeout):
