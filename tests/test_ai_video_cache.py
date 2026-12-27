@@ -71,3 +71,17 @@ def test_ai_video_daily_limit_rejects_before_provider_call(monkeypatch):
     assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["pragma"] == "no-cache"
     assert calls == []
+
+def test_ai_video_fails_closed_when_provider_or_owner_config_is_missing(monkeypatch):
+    monkeypatch.delenv("REPLICATE_API_TOKEN", raising=False)
+    monkeypatch.delenv("CLIPFORGE_OWNER_KEY", raising=False)
+    calls = []
+    monkeypatch.setattr(ai_video, "_replicate", lambda *args, **kwargs: calls.append(args))
+    client = TestClient(main.app)
+
+    response = client.get("/api/ai-video/abcdefghij1234")
+
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["pragma"] == "no-cache"
+    assert calls == []
