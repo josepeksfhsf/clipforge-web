@@ -265,3 +265,25 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+def test_health_endpoint_is_safe_and_reports_billing_disabled(client, monkeypatch):
+    # The Render HTTP health check must work without paid-provider credentials.
+    sentinels = {
+        "REPLICATE_API_TOKEN": "replicate-secret-health-test",
+        "CLIPFORGE_OWNER_KEY": "owner-secret-health-test",
+        "ELEVENLABS_API_KEY": "elevenlabs-secret-health-test",
+        "ELEVENLABS_VOICE_ID": "voice-id-health-test",
+    }
+    for key, value in sentinels.items():
+        monkeypatch.setenv(key, value)
+
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["service"] == "ClipForge Web"
+    assert payload["billing_enabled"] is False
+    assert payload["ai_video_available"] is True
+    for secret in sentinels.values():
+        assert secret not in response.text
