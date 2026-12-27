@@ -14,10 +14,17 @@ def test_restore_skips_valid_json_with_wrong_top_level_type(tmp_path, monkeypatc
         ("c" * 32, "not-an-object"),
         ("d" * 32, {"created": "not-a-timestamp", "status": "done"}),
         ("e" * 32, {"created": float("nan"), "status": "done"}),
+        ("1" * 32, {"created": True, "status": "done"}),
+        ("2" * 32, {"created": float("inf"), "status": "done"}),
+        ("3" * 32, {"created": float("-inf"), "status": "done"}),
     ):
         folder = tmp_path / name
         folder.mkdir()
         (folder / "status.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    malformed = tmp_path / ("4" * 32)
+    malformed.mkdir()
+    (malformed / "status.json").write_text("{not-json", encoding="utf-8")
 
     main._restore_local_jobs()
 
