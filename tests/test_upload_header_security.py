@@ -46,6 +46,8 @@ def test_duplicate_content_length_variants_are_rejected_before_parser(headers):
 
     assert response.status_code == 400
     assert b"duplicado" in response.body
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert response.headers["Pragma"] == "no-cache"
     assert called is False
 
 
