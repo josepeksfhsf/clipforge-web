@@ -50,3 +50,24 @@ def test_ai_video_framework_validation_errors_are_private(monkeypatch):
     assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["pragma"] == "no-cache"
     assert calls == []
+
+ 
+def test_ai_video_daily_limit_rejects_before_provider_call(monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "test-owner-key-long-enough")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT", "0")
+    calls = []
+    monkeypatch.setattr(ai_video, "_replicate", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(ai_video, "_CALLS", [])
+
+    client = TestClient(main.app)
+    response = client.post(
+        "/api/ai-video",
+        headers={"x-clipforge-owner-key": "test-owner-key-long-enough"},
+        json={"prompt": "A cinematic vertical city scene"},
+    )
+
+    assert response.status_code == 429
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["pragma"] == "no-cache"
+    assert calls == []
