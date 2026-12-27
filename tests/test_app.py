@@ -272,7 +272,8 @@ def test_job_api_responses_are_never_cached(client, tmp_path):
     jid = "d" * 32
     folder = tmp_path / jid
     folder.mkdir()
-    main.jobs[jid] = {"status": "done", "clips": [{}], "folder": str(folder),
+    main.jobs[jid] = {"status": "done", "progress": 100, "message": "ready",
+                      "clips": [{}], "analysis": None, "folder": str(folder),
                       "created": time.time(), "copy_cache": {}}
 
     status = client.get(f"/api/jobs/{jid}")
