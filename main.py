@@ -107,8 +107,16 @@ async def reject_oversized_upload(request,call_next):
     raw_lengths=[value for name,value in request.scope.get("headers",[]) if name.lower()==b"content-length"]
     # Duplicate Content-Length values are ambiguous across HTTP stacks and can
     # enable request-smuggling/parser disagreement. Fail closed before parsing.
+    rejection_headers = {
+        "Cache-Control": "private, no-store",
+        "Pragma": "no-cache",
+    }
     if len(raw_lengths)>1:
-        return JSONResponse({"detail":"La subida contiene Content-Length duplicado."},status_code=400)
+        return JSONResponse(
+            {"detail":"La subida contiene Content-Length duplicado."},
+            status_code=400,
+            headers=rejection_headers,
+        )
     size=raw_lengths[0].decode("ascii","ignore") if raw_lengths else ""
     # Require a known request size for this beta; reject chunked uploads before parsing.
     if not size.isascii() or not size.isdigit() or len(size)>20:
