@@ -16,6 +16,18 @@ BASE=Path(__file__).parent
 ROOT=Path(tempfile.gettempdir())/"clipforge_web"
 ROOT.mkdir(exist_ok=True)
 app=FastAPI(title="ClipForge")
+
+@app.middleware("http")
+async def private_job_api_responses(request, call_next):
+    """Prevent browsers and shared caches from retaining job metadata or errors."""
+    path = request.url.path
+    if path != "/api/jobs" and not path.startswith("/api/jobs/"):
+        return await call_next(request)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
 jobs={}
 mutex=threading.RLock()
 slot=threading.BoundedSemaphore(1)
