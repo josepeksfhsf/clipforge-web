@@ -85,3 +85,32 @@ def test_ai_video_fails_closed_when_provider_or_owner_config_is_missing(monkeypa
     assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["pragma"] == "no-cache"
     assert calls == []
+
+
+
+def test_ai_video_download_does_not_forward_replicate_api_token(monkeypatch):
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "secret-test-token")
+    captured = {}
+
+    class FakeReply:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return b"\\x00\\x00\\x00\\x18ftypisom00000000"
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            captured["url"] = request.full_url
+            captured["authorization"] = request.get_header("Authorization")
+            captured["timeout"] = timeout
+            return FakeReply()
+
+    monkeypatch.setattr(ai_video, "_OPENER", FakeOpener())
+
+    result = ai_video._download("https://replicate.delivery/example/video.mp4")
+
+    assert result[4:8] == b"ftyp"
+    assert captured["authorization"] is None
+    assert captured["url"].startswith("https://replicate.delivery/")
