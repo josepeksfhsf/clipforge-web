@@ -265,3 +265,29 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+def test_job_api_responses_are_never_cached(client, tmp_path):
+    # Job status, missing-job errors and social-copy errors can contain private job data.
+    jid = "d" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    main.jobs[jid] = {"status": "done", "clips": [{}], "folder": str(folder),
+                      "created": time.time(), "copy_cache": {}}
+
+    status = client.get(f"/api/jobs/{jid}")
+    assert status.status_code == 200
+    assert status.headers["cache-control"] == "private, no-store"
+    assert status.headers["pragma"] == "no-cache"
+
+    missing = client.get(f"/api/jobs/{'e' * 32}")
+    assert missing.status_code == 410
+    assert missing.headers["cache-control"] == "private, no-store"
+    assert missing.headers["pragma"] == "no-cache"
+
+    copy_error = client.post(f"/api/jobs/{'f' * 32}/copy", json={
+        "number": 1, "platform": "youtube", "style": "intriga"
+    })
+    assert copy_error.status_code == 404
+    assert copy_error.headers["cache-control"] == "private, no-store"
+    assert copy_error.headers["pragma"] == "no-cache"
