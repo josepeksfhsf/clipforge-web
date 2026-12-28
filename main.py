@@ -104,7 +104,7 @@ threading.Thread(target=_cleanup_loop,daemon=True).start()
 async def private_job_api_responses(request,call_next):
     """Prevent browsers and shared caches from retaining per-job API data/errors."""
     response=await call_next(request)
-    if (request.url.path.startswith("/api/jobs") or
+    if (request.url.path.startswith(("/api/jobs", "/api/ai-video")) or
             request.url.path.startswith("/api/publish/youtube/uploads/")):
         response.headers["Cache-Control"]="private, no-store"
         response.headers["Pragma"]="no-cache"
