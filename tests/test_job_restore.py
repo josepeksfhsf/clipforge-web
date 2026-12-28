@@ -28,6 +28,18 @@ def test_restore_skips_valid_json_with_wrong_top_level_type(tmp_path, monkeypatc
     malformed.mkdir()
     (malformed / "status.json").write_text("{not-json", encoding="utf-8")
 
+    # Completed snapshots must have a bounded list of clip objects.
+    for name, clips in (
+        ("7" * 32, "not-a-list"),
+        ("8" * 32, []),
+        ("9" * 32, [{}] * 13),
+        ("a" * 32, ["not-an-object"]),
+    ):
+        folder = tmp_path / name
+        folder.mkdir()
+        payload = {"created": time.time(), "status": "done", "clips": clips}
+        (folder / "status.json").write_text(json.dumps(payload), encoding="utf-8")
+
     main._restore_local_jobs()
 
     assert main.jobs == {}
