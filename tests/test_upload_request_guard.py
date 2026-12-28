@@ -57,3 +57,28 @@ def test_upload_guard_releases_slot_after_downstream_exception():
     # The middleware's finally block must release the reservation.
     assert main.incoming_slots.acquire(blocking=False)
     main.incoming_slots.release()
+
+
+def test_upload_guard_rejects_when_all_concurrency_slots_are_busy(monkeypatch):
+    class SaturatedSlots:
+        def acquire(self, blocking=False):
+            assert blocking is False
+            return False
+
+    monkeypatch.setattr(main, "incoming_slots", SaturatedSlots())
+    called = False
+
+    async def call_next(_request):
+        nonlocal called
+        called = True
+        return SimpleNamespace(status_code=200)
+
+    response = asyncio.run(
+        main.reject_oversized_upload(
+            request_with_headers({"content-length": "100"}),
+            call_next,
+        )
+    )
+
+    assert response.status_code == 503
+    assert called is False
