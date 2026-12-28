@@ -534,7 +534,7 @@ def download_all_clips(j:str):
                 raise HTTPException(503,"No se pudo preparar el ZIP. Descarga los clips individualmente.")
     return FileResponse(destination,media_type="application/zip",
                         filename=f"ClipForge_Shorts_{j[:8]}.zip",
-                        headers={"Cache-Control":"private, no-store"})
+                        headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
 
 @app.get("/api/jobs/{j}/clips/{number}")
 def clip(j:str,number:int):
@@ -544,7 +544,7 @@ def clip(j:str,number:int):
         path=Path(jobs[j]["folder"])/f"short_{number}.mp4"
     if not path.is_file():raise HTTPException(404,"Clip no disponible.")
     return FileResponse(path,media_type="video/mp4",filename=f"ClipForge_Short_{number}.mp4",
-                        headers={"Cache-Control":"private, no-store"})
+                        headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
 
 install_youtube_publisher(app,jobs,mutex)
 install_social_connections(app)
