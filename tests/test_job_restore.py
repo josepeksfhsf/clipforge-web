@@ -92,3 +92,28 @@ def test_restore_skips_unknown_job_states(tmp_path, monkeypatch):
     main._restore_local_jobs()
 
     assert main.jobs == {}
+
+
+def test_restore_marks_interrupted_jobs_as_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    main.jobs.clear()
+
+    for name, state in (("a" * 32, "queued"), ("b" * 32, "working")):
+        folder = tmp_path / name
+        folder.mkdir()
+        snapshot = {
+            "status": state,
+            "progress": 45,
+            "message": "processing",
+            "created": time.time(),
+        }
+        (folder / "status.json").write_text(json.dumps(snapshot), encoding="utf-8")
+
+    main._restore_local_jobs()
+
+    assert set(main.jobs) == {"a" * 32, "b" * 32}
+    for job in main.jobs.values():
+        assert job["status"] == "error"
+        assert job["progress"] == 0
+        assert "servidor se reinició" in job["message"]
+        assert job["copy_cache"] == {}
