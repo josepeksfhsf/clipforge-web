@@ -46,7 +46,7 @@ def _persist_job(job_id):
 def _restore_local_jobs():
     """Recover completed jobs if the process restarts without losing /tmp."""
     for folder in ROOT.iterdir():
-        if not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
+        if folder.is_symlink() or not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
             continue
         path=folder/"status.json"
         try:
