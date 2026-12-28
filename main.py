@@ -55,7 +55,14 @@ def _restore_local_jobs():
             if path.is_symlink() or not path.is_file():continue
             if path.stat().st_size>MAX_JOB_SNAPSHOT_BYTES:continue
             data=json.loads(path.read_text(encoding="utf-8"))
-            if time.time()-float(data["created"])>JOB_TTL_SECONDS:continue
+            # Treat persisted JSON as untrusted: reject malformed shapes and timestamps.
+            if not isinstance(data,dict):continue
+            created=data.get("created")
+            if (isinstance(created,bool) or not isinstance(created,(int,float))
+                    or not math.isfinite(created)):continue
+            if not isinstance(data.get("clips",[]),list):continue
+            if data.get("status") not in ("done","queued","working","error"):continue
+            if time.time()-created>JOB_TTL_SECONDS:continue
             if data.get("status")=="done":
                 clips=data.get("clips",[])
                 if not clips or any(not (folder/f"short_{i}.mp4").is_file()

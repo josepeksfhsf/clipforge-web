@@ -61,3 +61,19 @@ def test_restore_skips_symlinked_job_directory(restore_root, tmp_path):
     main._restore_local_jobs()
 
     assert job_id not in main.jobs
+
+
+@pytest.mark.parametrize("payload", [
+    [],
+    {"status": "queued", "created": float("nan"), "clips": []},
+    {"status": "done", "created": time.time(), "clips": {}},
+])
+def test_restore_skips_malformed_snapshot_schema(restore_root, payload):
+    job_id = "d" * 32
+    folder = restore_root / job_id
+    folder.mkdir()
+    (folder / "status.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    main._restore_local_jobs()
+
+    assert job_id not in main.jobs
