@@ -178,3 +178,24 @@ def test_restore_skips_oversized_and_symlinked_snapshots(tmp_path, monkeypatch):
     main._restore_local_jobs()
 
     assert main.jobs == {}
+
+
+def test_restore_skips_symlinked_job_directory(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    main.jobs.clear()
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "status.json").write_text(json.dumps({
+        "status": "error",
+        "progress": 0,
+        "message": "must not be restored",
+        "created": time.time(),
+    }), encoding="utf-8")
+
+    linked = tmp_path / ("a" * 32)
+    linked.symlink_to(outside, target_is_directory=True)
+
+    main._restore_local_jobs()
+
+    assert linked.name not in main.jobs
