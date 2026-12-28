@@ -22,6 +22,7 @@ slot=threading.BoundedSemaphore(1)
 archive_lock=threading.Lock()
 ARCHIVE_MAX_BYTES=350*1024*1024
 JOB_TTL_SECONDS=3600
+MAX_JOB_SNAPSHOT_BYTES=2*1024*1024
 JOB_SNAPSHOT_FIELDS=("status","progress","message","created","clips","analysis","topic_hint","output_quality")
 def _persist_job(job_id):
     """Persist the status in the instance's local volume, with atomic replacement.
@@ -45,11 +46,14 @@ def _persist_job(job_id):
 def _restore_local_jobs():
     """Recover completed jobs if the process restarts without losing /tmp."""
     for folder in ROOT.iterdir():
-        if not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
+        # Do not follow a UUID-named symlink outside the job root.
+        if folder.is_symlink() or not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
             continue
         path=folder/"status.json"
         try:
-            if not path.is_file():continue
+            # Reject symlinks and oversized snapshots before opening/decoding them.
+            if path.is_symlink() or not path.is_file():continue
+            if path.stat().st_size>MAX_JOB_SNAPSHOT_BYTES:continue
             data=json.loads(path.read_text(encoding="utf-8"))
             if time.time()-float(data["created"])>JOB_TTL_SECONDS:continue
             if data.get("status")=="done":
