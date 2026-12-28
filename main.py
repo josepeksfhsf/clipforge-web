@@ -55,13 +55,14 @@ def _restore_local_jobs():
             if not isinstance(data,dict):
                 continue
             created=data.get("created")
-            if isinstance(created,bool) or not isinstance(created,(int,float)) or not math.isfinite(created):
+            if (isinstance(created,bool) or not isinstance(created,(int,float))
+                    or (isinstance(created,float) and not math.isfinite(created))):
                 continue
-            # Reject timestamps far in the future; otherwise corrupt snapshots can
-            # survive cleanup indefinitely and appear newer than every real job.
-            if created > time.time() + 300:
+            # Bound the timestamp before arithmetic: enormous JSON integers can
+            # overflow when converted to float during subtraction.
+            now=time.time()
+            if created < now-JOB_TTL_SECONDS or created > now+300:
                 continue
-            if time.time()-created>JOB_TTL_SECONDS:continue
             if data.get("status")=="done":
                 clips=data.get("clips",[])
                 if not clips or any(not (folder/f"short_{i}.mp4").is_file()
