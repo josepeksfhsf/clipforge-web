@@ -24,7 +24,7 @@ def test_restore_skips_valid_json_with_wrong_top_level_type(tmp_path, monkeypatc
         folder.mkdir()
         (folder / "status.json").write_text(json.dumps(payload), encoding="utf-8")
 
-    malformed = tmp_path / ("4" * 32)
+    malformed = tmp_path / ("5" * 32)
     malformed.mkdir()
     (malformed / "status.json").write_text("{not-json", encoding="utf-8")
 
