@@ -22,6 +22,7 @@ slot=threading.BoundedSemaphore(1)
 archive_lock=threading.Lock()
 ARCHIVE_MAX_BYTES=350*1024*1024
 JOB_TTL_SECONDS=3600
+MAX_JOB_SNAPSHOT_BYTES=2*1024*1024
 JOB_SNAPSHOT_FIELDS=("status","progress","message","created","clips","analysis","topic_hint","output_quality")
 def _persist_job(job_id):
     """Persist the status in the instance's local volume, with atomic replacement.
@@ -49,7 +50,9 @@ def _restore_local_jobs():
             continue
         path=folder/"status.json"
         try:
-            if not path.is_file():continue
+            # Never follow snapshot symlinks or parse unbounded local files at startup.
+            if path.is_symlink() or not path.is_file():continue
+            if path.stat().st_size > MAX_JOB_SNAPSHOT_BYTES:continue
             data=json.loads(path.read_text(encoding="utf-8"))
             # A corrupt or non-object snapshot must never abort application startup.
             if not isinstance(data,dict):
