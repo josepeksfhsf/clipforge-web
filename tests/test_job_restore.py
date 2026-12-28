@@ -17,6 +17,7 @@ def test_restore_skips_valid_json_with_wrong_top_level_type(tmp_path, monkeypatc
         ("1" * 32, {"created": True, "status": "done"}),
         ("2" * 32, {"created": float("inf"), "status": "done"}),
         ("3" * 32, {"created": float("-inf"), "status": "done"}),
+        ("4" * 32, {"created": 10**1000, "status": "done"}),
         ("6" * 32, {"created": time.time() + 3600, "status": "done"}),
     ):
         folder = tmp_path / name
