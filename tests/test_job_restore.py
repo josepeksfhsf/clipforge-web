@@ -67,3 +67,28 @@ def test_restore_keeps_valid_completed_snapshot(tmp_path, monkeypatch):
     assert main.jobs[name]["status"] == "done"
     assert main.jobs[name]["folder"] == str(folder)
     assert main.jobs[name]["copy_cache"] == {}
+
+
+def test_restore_skips_unknown_job_states(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    main.jobs.clear()
+    for name, state in (
+        ("a" * 32, "pending"),
+        ("b" * 32, "cancelled"),
+        ("c" * 32, None),
+    ):
+        folder = tmp_path / name
+        folder.mkdir()
+        snapshot = {"created": time.time(), "status": state}
+        (folder / "status.json").write_text(json.dumps(snapshot), encoding="utf-8")
+
+    # A missing status is invalid too.
+    folder = tmp_path / ("d" * 32)
+    folder.mkdir()
+    (folder / "status.json").write_text(
+        json.dumps({"created": time.time()}), encoding="utf-8"
+    )
+
+    main._restore_local_jobs()
+
+    assert main.jobs == {}
