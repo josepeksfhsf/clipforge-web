@@ -146,3 +146,35 @@ def test_restore_skips_invalid_public_job_metadata(tmp_path, monkeypatch):
     main._restore_local_jobs()
 
     assert main.jobs == {}
+
+
+
+def test_restore_skips_oversized_and_symlinked_snapshots(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    main.jobs.clear()
+
+    oversized = tmp_path / ("a" * 32)
+    oversized.mkdir()
+    payload = {
+        "created": time.time(),
+        "status": "error",
+        "progress": 0,
+        "message": "too large",
+        "padding": "x" * (main.MAX_JOB_SNAPSHOT_BYTES + 1),
+    }
+    (oversized / "status.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    linked = tmp_path / ("b" * 32)
+    linked.mkdir()
+    external = tmp_path / "outside-status.json"
+    external.write_text(json.dumps({
+        "created": time.time(),
+        "status": "error",
+        "progress": 0,
+        "message": "must not be restored",
+    }), encoding="utf-8")
+    (linked / "status.json").symlink_to(external)
+
+    main._restore_local_jobs()
+
+    assert main.jobs == {}
