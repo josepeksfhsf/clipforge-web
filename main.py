@@ -57,6 +57,10 @@ def _restore_local_jobs():
             created=data.get("created")
             if isinstance(created,bool) or not isinstance(created,(int,float)) or not math.isfinite(created):
                 continue
+            # Reject timestamps far in the future; otherwise corrupt snapshots can
+            # survive cleanup indefinitely and appear newer than every real job.
+            if created > time.time() + 300:
+                continue
             if time.time()-created>JOB_TTL_SECONDS:continue
             if data.get("status")=="done":
                 clips=data.get("clips",[])
