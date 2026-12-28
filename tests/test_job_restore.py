@@ -33,7 +33,7 @@ def test_restore_skips_valid_json_with_wrong_top_level_type(tmp_path, monkeypatc
         ("7" * 32, "not-a-list"),
         ("8" * 32, []),
         ("9" * 32, [{}] * 13),
-        ("a" * 32, ["not-an-object"]),
+        ("0" * 32, ["not-an-object"]),
     ):
         folder = tmp_path / name
         folder.mkdir()
