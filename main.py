@@ -22,6 +22,7 @@ slot=threading.BoundedSemaphore(1)
 archive_lock=threading.Lock()
 ARCHIVE_MAX_BYTES=350*1024*1024
 JOB_TTL_SECONDS=3600
+MAX_JOB_SNAPSHOT_BYTES=2*1024*1024
 JOB_SNAPSHOT_FIELDS=("status","progress","message","created","clips","analysis","topic_hint","output_quality")
 def _persist_job(job_id):
     """Persist the status in the instance's local volume, with atomic replacement.
@@ -45,17 +46,49 @@ def _persist_job(job_id):
 def _restore_local_jobs():
     """Recover completed jobs if the process restarts without losing /tmp."""
     for folder in ROOT.iterdir():
-        if not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
+        if folder.is_symlink() or not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
             continue
         path=folder/"status.json"
         try:
-            if not path.is_file():continue
+            # Never follow snapshot symlinks or parse unbounded local files at startup.
+            if path.is_symlink() or not path.is_file():continue
+            if path.stat().st_size > MAX_JOB_SNAPSHOT_BYTES:continue
             data=json.loads(path.read_text(encoding="utf-8"))
-            if time.time()-float(data["created"])>JOB_TTL_SECONDS:continue
+            # A corrupt or non-object snapshot must never abort application startup.
+            if not isinstance(data,dict):
+                continue
+            # Only states emitted by the job lifecycle may be restored.
+            # Unknown values must not become visible as live jobs after restart.
+            if data.get("status") not in ("queued","working","done","error"):
+                continue
+            # Keep public job metadata within the shape emitted by this application.
+            # These fields are returned by GET /api/jobs/{id}, so malformed local
+            # snapshots must not leak arbitrary structures or unbounded text.
+            progress=data.get("progress")
+            message=data.get("message")
+            if (isinstance(progress,bool) or not isinstance(progress,int)
+                    or not 0 <= progress <= 100):
+                continue
+            if not isinstance(message,str) or len(message) > 500:
+                continue
+            created=data.get("created")
+            if (isinstance(created,bool) or not isinstance(created,(int,float))
+                    or (isinstance(created,float) and not math.isfinite(created))):
+                continue
+            # Bound the timestamp before arithmetic: enormous JSON integers can
+            # overflow when converted to float during subtraction.
+            now=time.time()
+            if created < now-JOB_TTL_SECONDS or created > now+300:
+                continue
             if data.get("status")=="done":
-                clips=data.get("clips",[])
-                if not clips or any(not (folder/f"short_{i}.mp4").is_file()
-                                    for i in range(1,len(clips)+1)):
+                clips=data.get("clips")
+                # Persisted clip metadata is untrusted local state. Bound its shape
+                # before using its length to build paths during application startup.
+                if (not isinstance(clips,list) or not 1 <= len(clips) <= 12
+                        or any(not isinstance(clip,dict) for clip in clips)):
+                    continue
+                if any(not (folder/f"short_{i}.mp4").is_file()
+                       for i in range(1,len(clips)+1)):
                     data["status"]="error"
                     data["message"]="Los MP4 temporales ya no están disponibles. Vuelve a generar los Shorts."
             elif data.get("status") in ("queued","working"):
