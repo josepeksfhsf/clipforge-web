@@ -64,9 +64,14 @@ def _restore_local_jobs():
             if created < now-JOB_TTL_SECONDS or created > now+300:
                 continue
             if data.get("status")=="done":
-                clips=data.get("clips",[])
-                if not clips or any(not (folder/f"short_{i}.mp4").is_file()
-                                    for i in range(1,len(clips)+1)):
+                clips=data.get("clips")
+                # Persisted clip metadata is untrusted local state. Bound its shape
+                # before using its length to build paths during application startup.
+                if (not isinstance(clips,list) or not 1 <= len(clips) <= 12
+                        or any(not isinstance(clip,dict) for clip in clips)):
+                    continue
+                if any(not (folder/f"short_{i}.mp4").is_file()
+                       for i in range(1,len(clips)+1)):
                     data["status"]="error"
                     data["message"]="Los MP4 temporales ya no están disponibles. Vuelve a generar los Shorts."
             elif data.get("status") in ("queued","working"):
