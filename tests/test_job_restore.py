@@ -117,3 +117,32 @@ def test_restore_marks_interrupted_jobs_as_error(tmp_path, monkeypatch):
         assert job["progress"] == 0
         assert "servidor se reinició" in job["message"]
         assert job["copy_cache"] == {}
+
+def test_restore_skips_invalid_public_job_metadata(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    main.jobs.clear()
+
+    invalid_snapshots = (
+        ("a" * 32, {"progress": -1, "message": "bad"}),
+        ("b" * 32, {"progress": 101, "message": "bad"}),
+        ("c" * 32, {"progress": True, "message": "bad"}),
+        ("d" * 32, {"progress": "25", "message": "bad"}),
+        ("e" * 32, {"progress": 25, "message": None}),
+        ("f" * 32, {"progress": 25, "message": ["not", "text"]}),
+        ("1" * 32, {"progress": 25, "message": "x" * 501}),
+    )
+    for name, fields in invalid_snapshots:
+        folder = tmp_path / name
+        folder.mkdir()
+        snapshot = {
+            "created": time.time(),
+            "status": "error",
+            "progress": 25,
+            "message": "valid",
+            **fields,
+        }
+        (folder / "status.json").write_text(json.dumps(snapshot), encoding="utf-8")
+
+    main._restore_local_jobs()
+
+    assert main.jobs == {}
