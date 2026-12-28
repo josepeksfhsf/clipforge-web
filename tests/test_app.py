@@ -265,3 +265,31 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+def test_job_status_exposes_only_public_fields(client, tmp_path):
+    # Internal paths, caches and ownership metadata must never leak through status JSON.
+    jid = "d" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    main.jobs[jid] = {
+        "status": "working",
+        "progress": 35,
+        "message": "Procesando",
+        "clips": [],
+        "analysis": None,
+        "created": time.time(),
+        "folder": str(folder),
+        "copy_cache": {"private": "cached prompt"},
+        "owner_id": "owner-secret",
+        "source_path": "/private/source.mp4",
+        "access_token": "token-secret",
+    }
+
+    response = client.get(f"/api/jobs/{jid}")
+
+    assert response.status_code == 200
+    assert set(response.json()) == {"status", "progress", "message", "clips", "analysis"}
+    serialized = response.text
+    for private_value in ("owner-secret", "private/source.mp4", "token-secret", "cached prompt"):
+        assert private_value not in serialized
