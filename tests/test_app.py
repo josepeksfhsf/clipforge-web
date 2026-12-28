@@ -109,8 +109,14 @@ def test_youtube_no_duplicates_or_cross_session_status(client,monkeypatch,tmp_pa
     assert first.status_code==202, first.text
     assert client.post("/api/publish/youtube",json=body,headers=headers("uno")).status_code==409
     url="/api/publish/youtube/uploads/"+first.json()["upload_id"]
-    assert client.get(url,headers=headers("uno")).status_code==200
-    assert client.get(url,headers=headers("otro")).status_code==404
+    owner_status = client.get(url,headers=headers("uno"))
+    assert owner_status.status_code == 200
+    assert owner_status.headers["cache-control"] == "private, no-store"
+    assert owner_status.headers["pragma"] == "no-cache"
+    other_status = client.get(url,headers=headers("otro"))
+    assert other_status.status_code == 404
+    assert other_status.headers["cache-control"] == "private, no-store"
+    assert other_status.headers["pragma"] == "no-cache"
     batch={**body,"style":"intriga"}
     assert client.post("/api/publish/youtube/batch",json=batch,headers=headers("uno")).status_code==409
 
@@ -221,9 +227,11 @@ def test_download_private_cache(client, tmp_path):
     assert mp4.status_code == 200
     assert mp4.content == payload
     assert mp4.headers["cache-control"] == "private, no-store"
+    assert mp4.headers["pragma"] == "no-cache"
     bundle = client.get(f"/api/jobs/{jid}/bundle")
     assert bundle.status_code == 200
     assert bundle.headers["cache-control"] == "private, no-store"
+    assert bundle.headers["pragma"] == "no-cache"
     import io
     import zipfile
     with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
@@ -265,3 +273,30 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+def test_job_api_responses_are_never_cached(client, tmp_path):
+    # Job status, missing-job errors and social-copy errors can contain private job data.
+    jid = "d" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    main.jobs[jid] = {"status": "done", "progress": 100, "message": "ready",
+                      "clips": [{}], "analysis": None, "folder": str(folder),
+                      "created": time.time(), "copy_cache": {}}
+
+    status = client.get(f"/api/jobs/{jid}")
+    assert status.status_code == 200
+    assert status.headers["cache-control"] == "private, no-store"
+    assert status.headers["pragma"] == "no-cache"
+
+    missing = client.get(f"/api/jobs/{'e' * 32}")
+    assert missing.status_code == 410
+    assert missing.headers["cache-control"] == "private, no-store"
+    assert missing.headers["pragma"] == "no-cache"
+
+    copy_error = client.post(f"/api/jobs/{'f' * 32}/copy", json={
+        "number": 1, "platform": "youtube", "style": "intriga"
+    })
+    assert copy_error.status_code == 404
+    assert copy_error.headers["cache-control"] == "private, no-store"
+    assert copy_error.headers["pragma"] == "no-cache"

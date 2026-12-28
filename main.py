@@ -101,6 +101,16 @@ def _cleanup_loop():
 threading.Thread(target=_cleanup_loop,daemon=True).start()
 
 @app.middleware("http")
+async def private_job_api_responses(request,call_next):
+    """Prevent browsers and shared caches from retaining per-job API data/errors."""
+    response=await call_next(request)
+    if (request.url.path.startswith("/api/jobs") or
+            request.url.path.startswith("/api/publish/youtube/uploads/")):
+        response.headers["Cache-Control"]="private, no-store"
+        response.headers["Pragma"]="no-cache"
+    return response
+
+@app.middleware("http")
 async def reject_oversized_upload(request,call_next):
     if request.method!="POST" or request.url.path.rstrip("/")!="/api/jobs":
         return await call_next(request)
