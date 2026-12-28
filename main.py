@@ -54,6 +54,10 @@ def _restore_local_jobs():
             # A corrupt or non-object snapshot must never abort application startup.
             if not isinstance(data,dict):
                 continue
+            # Only states emitted by the job lifecycle may be restored.
+            # Unknown values must not become visible as live jobs after restart.
+            if data.get("status") not in ("queued","working","done","error"):
+                continue
             created=data.get("created")
             if (isinstance(created,bool) or not isinstance(created,(int,float))
                     or (isinstance(created,float) and not math.isfinite(created))):
