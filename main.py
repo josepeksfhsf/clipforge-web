@@ -58,6 +58,16 @@ def _restore_local_jobs():
             # Unknown values must not become visible as live jobs after restart.
             if data.get("status") not in ("queued","working","done","error"):
                 continue
+            # Keep public job metadata within the shape emitted by this application.
+            # These fields are returned by GET /api/jobs/{id}, so malformed local
+            # snapshots must not leak arbitrary structures or unbounded text.
+            progress=data.get("progress")
+            message=data.get("message")
+            if (isinstance(progress,bool) or not isinstance(progress,int)
+                    or not 0 <= progress <= 100):
+                continue
+            if not isinstance(message,str) or len(message) > 500:
+                continue
             created=data.get("created")
             if (isinstance(created,bool) or not isinstance(created,(int,float))
                     or (isinstance(created,float) and not math.isfinite(created))):
