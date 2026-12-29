@@ -231,6 +231,34 @@ def test_download_private_cache(client, tmp_path):
         assert archive.read("ClipForge_Short_01.mp4") == payload
 
 
+def test_social_copy_cache_serializes_concurrent_generation(monkeypatch):
+    jid = "d" * 32
+    main.jobs[jid] = {
+        "status": "done",
+        "clips": [{"name": "Short 1"}],
+        "folder": ".",
+        "created": time.time(),
+        "copy_cache": {},
+        "topic_hint": "tema de prueba",
+    }
+    calls = []
+    expected = {"caption": "texto generado una vez"}
+
+    def fake_copy(clip, platform, style, topic):
+        calls.append((clip, platform, style, topic))
+        time.sleep(0.05)
+        return expected
+
+    monkeypatch.setattr(main, "create_social_copy", fake_copy)
+    params = {"number": 1, "platform": "youtube", "style": "intriga", "topic": "tema"}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: main.social_copy(jid, params), range(8)))
+
+    assert calls == [({"name": "Short 1"}, "youtube", "intriga", "tema")]
+    assert results == [expected] * 8
+    assert len(main.jobs[jid]["copy_cache"]) == 1
+
+
 def test_restore_completed_job_without_inputs(client, tmp_path):
     # Local restart simulation: no network, paid APIs or rendering.
     jid = "c" * 32
