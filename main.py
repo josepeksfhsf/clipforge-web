@@ -45,11 +45,13 @@ def _persist_job(job_id):
 def _restore_local_jobs():
     """Recover completed jobs if the process restarts without losing /tmp."""
     for folder in ROOT.iterdir():
-        if not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
+        # Never follow symlinks while discovering persisted job snapshots.
+        # A local or leftover symlink must not make recovery read outside ROOT.
+        if folder.is_symlink() or not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
             continue
         path=folder/"status.json"
         try:
-            if not path.is_file():continue
+            if path.is_symlink() or not path.is_file():continue
             data=json.loads(path.read_text(encoding="utf-8"))
             if time.time()-float(data["created"])>JOB_TTL_SECONDS:continue
             if data.get("status")=="done":
