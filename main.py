@@ -483,21 +483,28 @@ def social_copy(j: str, params: dict = Body(...)):
         job = jobs[j]
         if not 1 <= n <= len(job["clips"]):
             raise HTTPException(404, "Ese clip no está disponible.")
-        clip = dict(job["clips"][n - 1])
-        key = (n, platform, style, hint)
-        cached = job["copy_cache"].get(key)
-        job_hint = job.get("topic_hint", "")
-    if cached:
-        return cached
-    try:
-        result = create_social_copy(clip, platform, style, hint or job_hint)
-    except Exception:
-        raise HTTPException(503, "No fue posible generar el texto. Vuelve a intentarlo.")
-    # Cache per job so repeated requests don't repeat an optional model call.
-    with mutex:
-        if j in jobs and len(jobs[j]["copy_cache"]) < 30:
-            jobs[j]["copy_cache"][key] = result
-    return result
+        # One lock per job prevents concurrent cache misses from triggering
+        # duplicate (potentially billable) model requests for the same key.
+        copy_lock = job.setdefault("_copy_lock", threading.Lock())
+
+    with copy_lock:
+        with mutex:
+            if j not in jobs or jobs[j]["status"] != "done":
+                raise HTTPException(404, "Primero genera un Short; este trabajo ya no está disponible.")
+            job = jobs[j]
+            cached = job["copy_cache"].get(key)
+            if cached:
+                return cached
+            clip = dict(job["clips"][n - 1])
+            job_hint = job.get("topic_hint", "")
+        try:
+            result = create_social_copy(clip, platform, style, hint or job_hint)
+        except Exception:
+            raise HTTPException(503, "No fue posible generar el texto. Vuelve a intentarlo.")
+        with mutex:
+            if j in jobs and len(jobs[j]["copy_cache"]) < 30:
+                jobs[j]["copy_cache"][key] = result
+        return result
 
 @app.get("/api/jobs/{j}/bundle")
 def download_all_clips(j:str):
