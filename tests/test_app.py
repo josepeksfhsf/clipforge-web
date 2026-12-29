@@ -272,7 +272,7 @@ def test_restore_skips_symlinked_status_snapshot(client, tmp_path):
     jid = "d" * 32
     folder = main.ROOT / jid
     folder.mkdir()
-    outside = tmp_path.parent / "outside-status.json"
+    outside = tmp_path / "outside-status.json"
     outside.write_text(json.dumps({
         "status": "done", "progress": 100, "message": "outside",
         "created": time.time(), "clips": [], "analysis": None,
@@ -287,7 +287,7 @@ def test_restore_skips_symlinked_status_snapshot(client, tmp_path):
 def test_restore_skips_symlinked_job_directory(client, tmp_path):
     # A directory symlink with a valid-looking job ID must not be traversed.
     jid = "e" * 32
-    outside = tmp_path.parent / "outside-job"
+    outside = tmp_path / "outside-job"
     outside.mkdir()
     (outside / "status.json").write_text(json.dumps({
         "status": "done", "progress": 100, "message": "outside",
