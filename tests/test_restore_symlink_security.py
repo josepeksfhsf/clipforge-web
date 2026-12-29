@@ -7,7 +7,8 @@ import main
 
 def test_restore_ignores_symlinked_job_directory_and_snapshot(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "ROOT", tmp_path)
-    main.jobs.clear()
+    # Keep this test independent: never clear the process-wide jobs registry.
+    monkeypatch.setattr(main, "jobs", {})
     outside = tmp_path / "outside"
     outside.mkdir()
     payload = outside / "status.json"
