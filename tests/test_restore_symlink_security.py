@@ -5,7 +5,9 @@ import time
 import main
 
 
-def test_restore_ignores_symlinked_job_directory_and_snapshot(client, tmp_path):
+def test_restore_ignores_symlinked_job_directory_and_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    main.jobs.clear()
     outside = tmp_path / "outside"
     outside.mkdir()
     payload = outside / "status.json"
@@ -20,7 +22,6 @@ def test_restore_ignores_symlinked_job_directory_and_snapshot(client, tmp_path):
     linked_folder = tmp_path / ("e" * 32)
     linked_folder.symlink_to(outside, target_is_directory=True)
 
-    main.jobs.clear()
     main._restore_local_jobs()
 
     assert "d" * 32 not in main.jobs
