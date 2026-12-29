@@ -265,3 +265,17 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+@pytest.mark.parametrize("content_length", ["not-a-number", "-1", "9" * 21])
+def test_upload_rejects_malformed_content_length_before_parsing(client, content_length):
+    # Invalid or unbounded lengths must be rejected by the middleware before
+    # FastAPI attempts to parse multipart data or creates a job directory.
+    response = client.post(
+        "/api/jobs",
+        content=b"x",
+        headers={"Content-Length": content_length},
+    )
+    assert response.status_code == 411
+    assert not main.jobs
+    assert list(main.ROOT.iterdir()) == []
