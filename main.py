@@ -483,6 +483,7 @@ def social_copy(j: str, params: dict = Body(...)):
         job = jobs[j]
         if not 1 <= n <= len(job["clips"]):
             raise HTTPException(404, "Ese clip no está disponible.")
+        key = (n, platform, style, hint)
         # One lock per job prevents concurrent cache misses from triggering
         # duplicate (potentially billable) model requests for the same key.
         copy_lock = job.setdefault("_copy_lock", threading.Lock())
