@@ -83,7 +83,13 @@ def cleanup_expired_jobs():
         for key,val in list(jobs.items()):
             if (now-val["created"]>JOB_TTL_SECONDS and key not in publishing
                     and val["status"] not in ("queued","working")):
-                shutil.rmtree(val["folder"],ignore_errors=True)
+                folder_path=Path(val["folder"])
+                # A job directory can be replaced after startup; unlink a symlink itself,
+                # never pass it to recursive deletion or touch its external target.
+                if folder_path.is_symlink():
+                    folder_path.unlink(missing_ok=True)
+                else:
+                    shutil.rmtree(folder_path,ignore_errors=True)
                 del jobs[key]
         # Clear abandoned folders left behind after a process restart.
         for folder in ROOT.iterdir():
