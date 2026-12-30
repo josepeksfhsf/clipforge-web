@@ -91,3 +91,17 @@ def test_quota_release_removes_only_its_own_reservation(monkeypatch):
 
     assert len(ai_video._CALLS) == 1
     assert ai_video._CALLS[0][1] is second
+
+
+def test_expired_quota_reservations_do_not_block_new_generation(monkeypatch):
+    """A reservation older than 24 hours must be pruned before enforcing the limit."""
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT", "1")
+    expired_token = object()
+    monkeypatch.setattr(ai_video, "_CALLS", [(100.0, expired_token)])
+    monkeypatch.setattr(ai_video.time, "monotonic", lambda: 100.0 + 86400.0 + 0.01)
+
+    reservation = ai_video._take_slot()
+
+    assert reservation is not expired_token
+    assert len(ai_video._CALLS) == 1
+    assert ai_video._CALLS[0][1] is reservation
