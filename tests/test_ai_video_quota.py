@@ -77,3 +77,21 @@ def test_invalid_prediction_response_releases_daily_quota(monkeypatch):
         assert len(calls) == 2
         assert len(ai_video._CALLS) == 1
 
+
+
+def test_quota_release_removes_only_its_own_reservation(monkeypatch):
+    """Concurrent reservations with identical timestamps must remain distinct."""
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT", "2")
+    monkeypatch.setattr(ai_video, "_CALLS", [])
+    monkeypatch.setattr(ai_video.time, "monotonic", lambda: 1234.0)
+
+    first = ai_video._take_slot()
+    second = ai_video._take_slot()
+
+    assert first is not second
+    assert len(ai_video._CALLS) == 2
+
+    ai_video._release_slot(first)
+
+    assert len(ai_video._CALLS) == 1
+    assert ai_video._CALLS[0][1] is second
