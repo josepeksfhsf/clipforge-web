@@ -326,3 +326,28 @@ def test_cleanup_skips_symlinked_abandoned_job_directory(monkeypatch, tmp_path):
     sentinel.unlink()
     outside.rmdir()
 
+def test_cleanup_removes_replaced_job_symlink_without_touching_target(monkeypatch, tmp_path):
+    # An expired in-memory job may have its folder replaced by a symlink after startup.
+    jid = "a" * 32
+    outside = tmp_path.parent / (tmp_path.name + "-outside-active-cleanup")
+    outside.mkdir()
+    sentinel = outside / "keep.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+    link = main.ROOT / jid
+    link.symlink_to(outside, target_is_directory=True)
+    main.jobs[jid] = {
+        "created": time.time(),
+        "status": "done",
+        "folder": str(link),
+        "clips": [],
+    }
+    monkeypatch.setattr(main, "JOB_TTL_SECONDS", -1)
+
+    main.cleanup_expired_jobs()
+
+    assert jid not in main.jobs
+    assert not link.is_symlink()
+    assert sentinel.read_text(encoding="utf-8") == "keep"
+    sentinel.unlink()
+    outside.rmdir()
+
