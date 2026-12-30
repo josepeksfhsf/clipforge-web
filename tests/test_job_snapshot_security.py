@@ -39,3 +39,40 @@ def test_persist_job_snapshot_excludes_runtime_and_secret_fields(tmp_path, monke
     assert "owner_key" not in snapshot
     assert "access_token" not in snapshot
     main.jobs.clear()
+
+
+def test_restore_job_snapshot_discards_untrusted_extra_fields(tmp_path, monkeypatch):
+    import time
+
+    job_id = "e" * 32
+    folder = tmp_path / job_id
+    folder.mkdir()
+    (folder / "short_1.mp4").write_bytes(b"safe clip")
+    snapshot = {
+        "status": "done",
+        "progress": 100,
+        "message": "ready",
+        "created": time.time(),
+        "clips": [{"title": "safe"}],
+        "analysis": None,
+        "topic_hint": "demo",
+        "output_quality": "720",
+        "owner_key": "must-not-load",
+        "access_token": "must-not-load",
+        "arbitrary_runtime_data": "must-not-load",
+    }
+    (folder / "status.json").write_text(json.dumps(snapshot), encoding="utf-8")
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    main.jobs.clear()
+
+    main._restore_local_jobs()
+
+    restored = main.jobs[job_id]
+    assert restored["status"] == "done"
+    assert restored["clips"] == [{"title": "safe"}]
+    assert restored["folder"] == str(folder)
+    assert restored["copy_cache"] == {}
+    assert "owner_key" not in restored
+    assert "access_token" not in restored
+    assert "arbitrary_runtime_data" not in restored
+    main.jobs.clear()
