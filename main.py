@@ -52,6 +52,9 @@ def _restore_local_jobs():
             if not path.is_file():continue
             data=json.loads(path.read_text(encoding="utf-8"))
             if time.time()-float(data["created"])>JOB_TTL_SECONDS:continue
+            # Treat persisted JSON as untrusted input: restore only the same allowlist
+            # used by _persist_job, even if a legacy or edited snapshot has extra keys.
+            data={key:data.get(key) for key in JOB_SNAPSHOT_FIELDS}
             if data.get("status")=="done":
                 clips=data.get("clips",[])
                 if not clips or any(not (folder/f"short_{i}.mp4").is_file()
