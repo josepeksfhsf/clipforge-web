@@ -88,7 +88,8 @@ def cleanup_expired_jobs():
         # Clear abandoned folders left behind after a process restart.
         for folder in ROOT.iterdir():
             try:
-                if (folder.is_dir() and re.fullmatch(r"[a-f0-9]{32}",folder.name)
+                if (not folder.is_symlink() and folder.is_dir()
+                        and re.fullmatch(r"[a-f0-9]{32}",folder.name)
                         and folder.name not in jobs and now-folder.stat().st_mtime>JOB_TTL_SECONDS):
                     shutil.rmtree(folder,ignore_errors=True)
             except OSError:
