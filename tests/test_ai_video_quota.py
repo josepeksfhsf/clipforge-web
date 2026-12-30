@@ -105,3 +105,29 @@ def test_expired_quota_reservations_do_not_block_new_generation(monkeypatch):
     assert reservation is not expired_token
     assert len(ai_video._CALLS) == 1
     assert ai_video._CALLS[0][1] is reservation
+
+
+def test_expired_prediction_is_rejected_before_provider_request(monkeypatch):
+    """Expired prediction IDs must not trigger another provider API request."""
+    prediction_id = "abcdefghij1234"
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {prediction_id: 100.0})
+    monkeypatch.setattr(
+        ai_video.time,
+        "time",
+        lambda: 100.0 + ai_video._PREDICTION_TTL_SECONDS + 0.01,
+    )
+
+    provider_calls = []
+
+    def provider(url, payload=None):
+        provider_calls.append((url, payload))
+        return {"status": "succeeded"}
+
+    monkeypatch.setattr(ai_video, "_replicate", provider)
+
+    with pytest.raises(HTTPException) as exc:
+        ai_video._prediction(prediction_id)
+
+    assert exc.value.status_code == 404
+    assert provider_calls == []
+    assert prediction_id not in ai_video._PREDICTIONS
