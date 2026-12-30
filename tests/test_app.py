@@ -279,3 +279,41 @@ def test_job_status_private_cache(client, tmp_path):
     assert response.json()["clips"][0]["title"] == "private result"
     assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["pragma"] == "no-cache"
+
+
+
+def test_job_copy_private_cache(client, monkeypatch, tmp_path):
+    # Generated social copy is per-job data and must not be cached by shared proxies.
+    jid = "e" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    main.jobs[jid] = {
+        "status": "done",
+        "clips": [{"title": "private clip"}],
+        "folder": str(folder),
+        "created": time.time(),
+        "copy_cache": {},
+    }
+    calls = []
+    def fake_copy(*args):
+        calls.append(args)
+        return {"title": "private social copy", "description": "test"}
+    monkeypatch.setattr(main, "create_social_copy", fake_copy)
+
+    first = client.post(
+        f"/api/jobs/{jid}/copy",
+        json={"number": 1, "platform": "youtube", "style": "intriga"},
+    )
+    assert first.status_code == 200
+    assert first.json()["title"] == "private social copy"
+    assert first.headers["cache-control"] == "private, no-store"
+    assert first.headers["pragma"] == "no-cache"
+
+    second = client.post(
+        f"/api/jobs/{jid}/copy",
+        json={"number": 1, "platform": "youtube", "style": "intriga"},
+    )
+    assert second.status_code == 200
+    assert second.json() == first.json()
+    assert second.headers["cache-control"] == "private, no-store"
+    assert len(calls) == 1
