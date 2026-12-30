@@ -1,6 +1,7 @@
 """Run: pip install pytest httpx && python -m pytest (requires ffmpeg)."""
 import json
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -316,4 +317,42 @@ def test_job_copy_private_cache(client, monkeypatch, tmp_path):
     assert second.status_code == 200
     assert second.json() == first.json()
     assert second.headers["cache-control"] == "private, no-store"
+    assert len(calls) == 1
+
+
+def test_job_copy_concurrent_requests_share_generation(client, monkeypatch, tmp_path):
+    # Two simultaneous requests for the same copy must invoke the generator once.
+    jid = "f" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    main.jobs[jid] = {
+        "status": "done",
+        "clips": [{"title": "private clip"}],
+        "folder": str(folder),
+        "created": time.time(),
+        "copy_cache": {},
+    }
+    calls = []
+    start = threading.Barrier(2)
+
+    def fake_copy(*args):
+        calls.append(args)
+        time.sleep(0.1)
+        return {"title": "single generated copy", "description": "test"}
+
+    monkeypatch.setattr(main, "create_social_copy", fake_copy)
+
+    def request_copy():
+        start.wait(timeout=5)
+        return client.post(
+            f"/api/jobs/{jid}/copy",
+            json={"number": 1, "platform": "youtube", "style": "intriga"},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: request_copy(), range(2)))
+
+    assert [response.status_code for response in responses] == [200, 200]
+    assert responses[0].json() == responses[1].json()
+    assert all(response.headers["cache-control"] == "private, no-store" for response in responses)
     assert len(calls) == 1
