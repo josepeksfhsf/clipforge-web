@@ -488,8 +488,9 @@ def social_copy(j: str, params: dict = Body(...)):
         key = (n, platform, style, hint)
         cached = job["copy_cache"].get(key)
         job_hint = job.get("topic_hint", "")
+    no_cache_headers = {"Cache-Control": "private, no-store", "Pragma": "no-cache"}
     if cached:
-        return cached
+        return JSONResponse(cached, headers=no_cache_headers)
     try:
         result = create_social_copy(clip, platform, style, hint or job_hint)
     except Exception:
@@ -498,7 +499,7 @@ def social_copy(j: str, params: dict = Body(...)):
     with mutex:
         if j in jobs and len(jobs[j]["copy_cache"]) < 30:
             jobs[j]["copy_cache"][key] = result
-    return result
+    return JSONResponse(result, headers=no_cache_headers)
 
 @app.get("/api/jobs/{j}/bundle")
 def download_all_clips(j:str):
