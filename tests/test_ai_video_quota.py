@@ -1,0 +1,79 @@
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+import ai_video
+import main
+
+
+def test_failed_prediction_creation_releases_daily_quota(monkeypatch):
+    """A provider rejection must not burn the only daily slot."""
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "owner-key-for-regression-test")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT", "1")
+    monkeypatch.setattr(ai_video, "_CALLS", [])
+
+    calls = []
+
+    def provider(url, payload=None):
+        calls.append((url, payload))
+        if len(calls) == 1:
+            raise HTTPException(502, "simulated provider failure")
+        return {"id": "abcdefghij1234", "status": "starting"}
+
+    monkeypatch.setattr(ai_video, "_replicate", provider)
+    headers = {"x-clipforge-owner-key": "owner-key-for-regression-test"}
+
+    with TestClient(main.app) as client:
+        failed = client.post("/api/ai-video", json={"prompt": "a cinematic fox"}, headers=headers)
+        assert failed.status_code == 502
+        assert ai_video._CALLS == []
+
+        retried = client.post("/api/ai-video", json={"prompt": "a cinematic fox"}, headers=headers)
+        assert retried.status_code == 202
+        assert retried.json() == {"id": "abcdefghij1234"}
+        assert len(calls) == 2
+        assert len(ai_video._CALLS) == 1
+
+        limited = client.post("/api/ai-video", json={"prompt": "another scene"}, headers=headers)
+        assert limited.status_code == 429
+        assert len(calls) == 2
+
+
+def test_invalid_prediction_response_releases_daily_quota(monkeypatch):
+    """A malformed provider response must also release its reservation."""
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "test-token")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY", "owner-key-for-regression-test")
+    monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT", "1")
+    monkeypatch.setattr(ai_video, "_CALLS", [])
+
+    calls = []
+
+    def provider(url, payload=None):
+        calls.append((url, payload))
+        if len(calls) == 1:
+            return {"id": "../not-a-prediction"}
+        return {"id": "abcdefghij1234", "status": "starting"}
+
+    monkeypatch.setattr(ai_video, "_replicate", provider)
+    headers = {"x-clipforge-owner-key": "owner-key-for-regression-test"}
+
+    with TestClient(main.app) as client:
+        malformed = client.post(
+            "/api/ai-video",
+            json={"prompt": "a cinematic fox"},
+            headers=headers,
+        )
+        assert malformed.status_code == 502
+        assert ai_video._CALLS == []
+
+        retried = client.post(
+            "/api/ai-video",
+            json={"prompt": "a cinematic fox"},
+            headers=headers,
+        )
+        assert retried.status_code == 202
+        assert retried.json() == {"id": "abcdefghij1234"}
+        assert len(calls) == 2
+        assert len(ai_video._CALLS) == 1
+
