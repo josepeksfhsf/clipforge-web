@@ -39,17 +39,19 @@ def _take_slot():
     except ValueError:limit=20
     with _LOCK:
         now=time.monotonic()
-        _CALLS[:]=[t for t in _CALLS if now-t<86400]
+        _CALLS[:]=[(created_at, token) for created_at, token in _CALLS if now-created_at<86400]
         if len(_CALLS)>=limit:
             raise HTTPException(429,"Se alcanzó el límite diario de videos con IA.")
-        _CALLS.append(now)
-        return now
+        reservation=object()
+        _CALLS.append((now, reservation))
+        return reservation
+
 
 def _release_slot(reservation):
-    """Return a quota slot when prediction creation fails before acceptance."""
+    """Return only this request's reservation, even when timestamps collide."""
     with _LOCK:
-        for index, created_at in enumerate(_CALLS):
-            if created_at == reservation:
+        for index, (_, token) in enumerate(_CALLS):
+            if token is reservation:
                 _CALLS.pop(index)
                 return
 
