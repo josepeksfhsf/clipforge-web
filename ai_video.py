@@ -93,10 +93,10 @@ def _prediction(pid):
     now=time.time()
     with _PREDICTION_LOCK:
         for old_id,created_at in list(_PREDICTIONS.items()):
-            if now-created_at>_PREDICTION_TTL_SECONDS:
+            if now-created_at>=_PREDICTION_TTL_SECONDS:
                 del _PREDICTIONS[old_id]
         created_at=_PREDICTIONS.get(pid)
-        if created_at is None or now-created_at>_PREDICTION_TTL_SECONDS:
+        if created_at is None or now-created_at>=_PREDICTION_TTL_SECONDS:
             _PREDICTIONS.pop(pid,None)
             raise HTTPException(404,"Video no encontrado.")
     return _replicate(STATUS_URL+pid)
@@ -142,7 +142,7 @@ def install_ai_video(app):
             with _PREDICTION_LOCK:
                 now=time.time()
                 for old_id,created_at in list(_PREDICTIONS.items()):
-                    if now-created_at>_PREDICTION_TTL_SECONDS:
+                    if now-created_at>=_PREDICTION_TTL_SECONDS:
                         del _PREDICTIONS[old_id]
                 _PREDICTIONS[pid]=now
         except Exception:
