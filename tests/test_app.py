@@ -298,3 +298,31 @@ def test_restore_skips_symlinked_job_directory(client, tmp_path):
     main.jobs.clear()
     main._restore_local_jobs()
     assert jid not in main.jobs
+
+def test_cleanup_skips_symlinked_abandoned_job_directory(monkeypatch, tmp_path):
+    # Cleanup must not stat or attempt to remove a symlink target outside ROOT.
+    jid = "f" * 32
+    outside = tmp_path.parent / (tmp_path.name + "-outside-cleanup")
+    outside.mkdir()
+    sentinel = outside / "keep.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+    link = main.ROOT / jid
+    link.symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(main, "JOB_TTL_SECONDS", -1)
+
+    removed = []
+    real_rmtree = main.shutil.rmtree
+
+    def record_rmtree(path, *args, **kwargs):
+        removed.append(path)
+        return real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(main.shutil, "rmtree", record_rmtree)
+    main.cleanup_expired_jobs()
+
+    assert link not in removed
+    assert sentinel.read_text(encoding="utf-8") == "keep"
+    link.unlink()
+    sentinel.unlink()
+    outside.rmdir()
+
