@@ -486,20 +486,29 @@ def social_copy(j: str, params: dict = Body(...)):
             raise HTTPException(404, "Ese clip no está disponible.")
         clip = dict(job["clips"][n - 1])
         key = (n, platform, style, hint)
-        cached = job["copy_cache"].get(key)
         job_hint = job.get("topic_hint", "")
+        # Keep the lock on the in-memory job object; it is deliberately not persisted.
+        copy_lock = job.setdefault("_copy_lock", threading.Lock())
     no_cache_headers = {"Cache-Control": "private, no-store", "Pragma": "no-cache"}
-    if cached:
-        return JSONResponse(cached, headers=no_cache_headers)
-    try:
-        result = create_social_copy(clip, platform, style, hint or job_hint)
-    except Exception:
-        raise HTTPException(503, "No fue posible generar el texto. Vuelve a intentarlo.")
-    # Cache per job so repeated requests don't repeat an optional model call.
-    with mutex:
-        if j in jobs and len(jobs[j]["copy_cache"]) < 30:
-            jobs[j]["copy_cache"][key] = result
-    return JSONResponse(result, headers=no_cache_headers)
+    # Serialize copy generation per job and re-check the cache after acquiring the lock.
+    # Concurrent duplicate requests therefore cannot trigger duplicate model calls.
+    with copy_lock:
+        with mutex:
+            current = jobs.get(j)
+            if current is None or current.get("status") != "done":
+                raise HTTPException(404, "Primero genera un Short; este trabajo ya no está disponible.")
+            cached = current["copy_cache"].get(key)
+            if cached:
+                return JSONResponse(cached, headers=no_cache_headers)
+        try:
+            result = create_social_copy(clip, platform, style, hint or job_hint)
+        except Exception:
+            raise HTTPException(503, "No fue posible generar el texto. Vuelve a intentarlo.")
+        with mutex:
+            current = jobs.get(j)
+            if current is not None and len(current["copy_cache"]) < 30:
+                current["copy_cache"][key] = result
+        return JSONResponse(result, headers=no_cache_headers)
 
 @app.get("/api/jobs/{j}/bundle")
 def download_all_clips(j:str):
