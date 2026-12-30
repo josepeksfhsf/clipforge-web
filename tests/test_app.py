@@ -265,3 +265,17 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+def test_job_status_private_cache(client, tmp_path):
+    # Job metadata can contain clip details and must not be cached by shared proxies.
+    jid = "d" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    main.jobs[jid] = {"status": "done", "progress": 100, "message": "ready",
+                      "clips": [{"title": "private result"}], "analysis": None,
+                      "folder": str(folder), "created": time.time(), "copy_cache": {}}
+    response = client.get(f"/api/jobs/{jid}")
+    assert response.status_code == 200
+    assert response.json()["clips"][0]["title"] == "private result"
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["pragma"] == "no-cache"

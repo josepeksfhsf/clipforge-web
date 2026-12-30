@@ -452,7 +452,8 @@ def status(j:str):
         if j not in jobs:
             raise HTTPException(410,"Este trabajo se perdió tras un reinicio o despliegue del servidor. Vuelve a generarlo; si subiste un archivo, selecciónalo de nuevo.")
         d=jobs[j]
-        return {k:d[k] for k in ("status","progress","message","clips","analysis")}
+        return JSONResponse({k:d[k] for k in ("status","progress","message","clips","analysis")},
+                            headers={"Cache-Control":"private, no-store","Pragma":"no-cache"})
 
 
 @app.get("/api/social/integrations")
