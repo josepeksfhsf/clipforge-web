@@ -43,10 +43,20 @@ def _take_slot():
     except ValueError:limit=20
     with _LOCK:
         now=time.monotonic()
-        _CALLS[:]=[t for t in _CALLS if now-t<86400]
+        _CALLS[:]=[(created_at,token) for created_at,token in _CALLS if now-created_at<86400]
         if len(_CALLS)>=limit:
             raise HTTPException(429,"Se alcanzó el límite diario de videos con IA.")
-        _CALLS.append(now)
+        reservation=object()
+        _CALLS.append((now,reservation))
+        return reservation
+
+def _release_slot(reservation):
+    """Return only this request's reservation, even when timestamps collide."""
+    with _LOCK:
+        for index,(_,token) in enumerate(_CALLS):
+            if token is reservation:
+                _CALLS.pop(index)
+                return
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):
@@ -55,8 +65,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER=urllib.request.build_opener(_NoRedirect())
 
 def _replicate(url,payload=None):
-    # This helper attaches the private Bearer token: fail closed unless the
-    # destination is the exact Replicate API origin, never a CDN or user URL.
+    # Attach the private Bearer token only to the exact Replicate API origin.
     try:
         parsed=urllib.parse.urlparse(url)
         if (parsed.scheme!="https" or parsed.hostname!="api.replicate.com"
@@ -81,8 +90,6 @@ def _replicate(url,payload=None):
 def _prediction(pid):
     if not re.fullmatch(r"[a-z0-9]{10,64}",pid):
         raise HTTPException(404,"Video no encontrado.")
-    # IDs are process-local until durable per-user storage is implemented.
-    # Expire old entries so this allow-list cannot grow without bound.
     now=time.time()
     with _PREDICTION_LOCK:
         for old_id,created_at in list(_PREDICTIONS.items()):
@@ -126,17 +133,21 @@ def install_ai_video(app):
         prompt=" ".join(raw.split()) if isinstance(raw,str) else ""
         if not 3<=len(prompt)<=800:
             raise HTTPException(400,"Describe el video con 3 a 800 caracteres.")
-        _take_slot()
-        result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
-        pid=result.get("id")
-        if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
-            raise HTTPException(502,"Replicate no confirmó la generación.")
-        with _PREDICTION_LOCK:
-            now=time.time()
-            for old_id,created_at in list(_PREDICTIONS.items()):
-                if now-created_at>_PREDICTION_TTL_SECONDS:
-                    del _PREDICTIONS[old_id]
-            _PREDICTIONS[pid]=now
+        reservation=_take_slot()
+        try:
+            result=_replicate(CREATE_URL,{"input":{"prompt":prompt,"aspect_ratio":"9:16"}})
+            pid=result.get("id")
+            if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
+                raise HTTPException(502,"Replicate no confirmó la generación.")
+            with _PREDICTION_LOCK:
+                now=time.time()
+                for old_id,created_at in list(_PREDICTIONS.items()):
+                    if now-created_at>_PREDICTION_TTL_SECONDS:
+                        del _PREDICTIONS[old_id]
+                _PREDICTIONS[pid]=now
+        except Exception:
+            _release_slot(reservation)
+            raise
         return {"id":pid}
 
     @app.get("/api/ai-video/{pid}")
