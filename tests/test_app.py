@@ -351,3 +351,57 @@ def test_cleanup_removes_replaced_job_symlink_without_touching_target(monkeypatc
     sentinel.unlink()
     outside.rmdir()
 
+@pytest.mark.parametrize("endpoint,expected", [
+    ("clip", 404),
+    ("bundle", 410),
+])
+def test_exports_reject_symlinked_job_folder(client, tmp_path, endpoint, expected):
+    # A job folder replaced with a symlink must not expose files outside ROOT.
+    jid = "1" * 32
+    outside = tmp_path.parent / (tmp_path.name + "-outside-job")
+    outside.mkdir()
+    (outside / "short_1.mp4").write_bytes(b"private external data")
+    link = main.ROOT / jid
+    link.symlink_to(outside, target_is_directory=True)
+    main.jobs[jid] = {
+        "status": "done", "clips": [{}], "folder": str(link),
+        "created": time.time(),
+    }
+
+    path = (f"/api/jobs/{jid}/clips/1" if endpoint == "clip"
+            else f"/api/jobs/{jid}/bundle")
+    response = client.get(path)
+
+    assert response.status_code == expected
+    assert (outside / "short_1.mp4").read_bytes() == b"private external data"
+    link.unlink()
+    (outside / "short_1.mp4").unlink()
+    outside.rmdir()
+
+
+@pytest.mark.parametrize("endpoint,expected", [
+    ("clip", 404),
+    ("bundle", 410),
+])
+def test_exports_reject_symlinked_clip_file(client, tmp_path, endpoint, expected):
+    # A clip file replaced by a symlink must not be served or archived.
+    jid = "2" * 32
+    folder = main.ROOT / jid
+    folder.mkdir()
+    outside = tmp_path / "outside-clip.mp4"
+    outside.write_bytes(b"private external data")
+    (folder / "short_1.mp4").symlink_to(outside)
+    main.jobs[jid] = {
+        "status": "done", "clips": [{}], "folder": str(folder),
+        "created": time.time(),
+    }
+
+    path = (f"/api/jobs/{jid}/clips/1" if endpoint == "clip"
+            else f"/api/jobs/{jid}/bundle")
+    response = client.get(path)
+
+    assert response.status_code == expected
+    assert outside.read_bytes() == b"private external data"
+    (folder / "short_1.mp4").unlink()
+    outside.unlink()
+    folder.rmdir()
