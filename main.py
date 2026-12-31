@@ -45,11 +45,13 @@ def _persist_job(job_id):
 def _restore_local_jobs():
     """Recover completed jobs if the process restarts without losing /tmp."""
     for folder in ROOT.iterdir():
-        if not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
+        # Never follow symlinks while discovering persisted job snapshots.
+        # A local or leftover symlink must not make recovery read outside ROOT.
+        if folder.is_symlink() or not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
             continue
         path=folder/"status.json"
         try:
-            if not path.is_file():continue
+            if path.is_symlink() or not path.is_file():continue
             data=json.loads(path.read_text(encoding="utf-8"))
             if time.time()-float(data["created"])>JOB_TTL_SECONDS:continue
             if data.get("status")=="done":
@@ -81,12 +83,19 @@ def cleanup_expired_jobs():
         for key,val in list(jobs.items()):
             if (now-val["created"]>JOB_TTL_SECONDS and key not in publishing
                     and val["status"] not in ("queued","working")):
-                shutil.rmtree(val["folder"],ignore_errors=True)
+                folder_path=Path(val["folder"])
+                # A job directory can be replaced after startup; unlink a symlink itself,
+                # never pass it to recursive deletion or touch its external target.
+                if folder_path.is_symlink():
+                    folder_path.unlink(missing_ok=True)
+                else:
+                    shutil.rmtree(folder_path,ignore_errors=True)
                 del jobs[key]
         # Clear abandoned folders left behind after a process restart.
         for folder in ROOT.iterdir():
             try:
-                if (folder.is_dir() and re.fullmatch(r"[a-f0-9]{32}",folder.name)
+                if (not folder.is_symlink() and folder.is_dir()
+                        and re.fullmatch(r"[a-f0-9]{32}",folder.name)
                         and folder.name not in jobs and now-folder.stat().st_mtime>JOB_TTL_SECONDS):
                     shutil.rmtree(folder,ignore_errors=True)
             except OSError:
@@ -514,8 +523,10 @@ def download_all_clips(j:str):
         count=len(job.get("clips",[]))
     if count<1 or count>12:
         raise HTTPException(404,"Este trabajo no tiene clips disponibles.")
+    if folder.is_symlink() or not folder.is_dir():
+        raise HTTPException(410,"Los archivos expiraron. Vuelve a generar los clips.")
     paths=[folder/f"short_{n}.mp4" for n in range(1,count+1)]
-    if any(not p.is_file() for p in paths):
+    if any(p.is_symlink() or not p.is_file() for p in paths):
         raise HTTPException(410,"Los archivos expiraron. Vuelve a generar los clips.")
     total=sum(p.stat().st_size for p in paths)
     if total>ARCHIVE_MAX_BYTES:
@@ -541,8 +552,10 @@ def clip(j:str,number:int):
     with mutex:
         if j not in jobs or jobs[j]["status"]!="done" or number<1 or number>len(jobs[j]["clips"]):
             raise HTTPException(404,"Clip no encontrado.")
-        path=Path(jobs[j]["folder"])/f"short_{number}.mp4"
-    if not path.is_file():raise HTTPException(404,"Clip no disponible.")
+        folder=Path(jobs[j]["folder"])
+        path=folder/f"short_{number}.mp4"
+    if folder.is_symlink() or not folder.is_dir() or path.is_symlink() or not path.is_file():
+        raise HTTPException(404,"Clip no disponible.")
     return FileResponse(path,media_type="video/mp4",filename=f"ClipForge_Short_{number}.mp4",
                         headers={"Cache-Control":"private, no-store"})
 
