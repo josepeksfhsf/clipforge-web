@@ -405,3 +405,46 @@ def test_exports_reject_symlinked_clip_file(client, tmp_path, endpoint, expected
     (folder / "short_1.mp4").unlink()
     outside.unlink()
     folder.rmdir()
+
+
+def test_read_job_snapshot_uses_no_follow_open_for_regular_file_and_symlink(tmp_path, monkeypatch):
+    # The descriptor-based reader must accept a normal snapshot and reject a symlink.
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    jid = "3" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    payload = {"status": "done", "created": time.time()}
+    snapshot = folder / "status.json"
+    snapshot.write_text(json.dumps(payload), encoding="utf-8")
+    assert main._read_job_snapshot(jid) == payload
+
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps({"status": "done", "created": time.time()}), encoding="utf-8")
+    snapshot.unlink()
+    snapshot.symlink_to(outside)
+    with pytest.raises(OSError):
+        main._read_job_snapshot(jid)
+
+
+@pytest.mark.parametrize("missing_flag", ["O_NOFOLLOW", "O_DIRECTORY"])
+def test_read_job_snapshot_fails_closed_without_required_flags(tmp_path, monkeypatch, missing_flag):
+    # Do not silently weaken snapshot protection on unsupported platforms.
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    folder = tmp_path / ("5" * 32)
+    folder.mkdir()
+    (folder / "status.json").write_text(json.dumps({"status": "done"}), encoding="utf-8")
+    monkeypatch.delattr(main.os, missing_flag, raising=False)
+    with pytest.raises(OSError, match="requires O_NOFOLLOW and O_DIRECTORY support"):
+        main._read_job_snapshot(folder.name)
+
+
+def test_read_job_snapshot_rejects_symlinked_job_directory(tmp_path, monkeypatch):
+    # Opening the job directory itself with O_NOFOLLOW prevents traversal outside ROOT.
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    outside = tmp_path / "outside-job"
+    outside.mkdir()
+    (outside / "status.json").write_text(json.dumps({"status": "done"}), encoding="utf-8")
+    jid = "4" * 32
+    (tmp_path / jid).symlink_to(outside, target_is_directory=True)
+    with pytest.raises(OSError):
+        main._read_job_snapshot(jid)

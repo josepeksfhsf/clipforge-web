@@ -42,6 +42,26 @@ def _persist_job(job_id):
         try:tmp.unlink(missing_ok=True)
         except OSError:pass
 
+def _read_job_snapshot(job_name):
+    """Read a snapshot through no-follow directory descriptors to avoid symlink races."""
+    # Fail closed on platforms that cannot guarantee no-follow directory/file opens.
+    if not hasattr(os,"O_NOFOLLOW") or not hasattr(os,"O_DIRECTORY"):
+        raise OSError("Secure snapshot restore requires O_NOFOLLOW and O_DIRECTORY support")
+    nofollow=os.O_NOFOLLOW
+    directory=os.O_DIRECTORY
+    root_fd=os.open(ROOT,os.O_RDONLY|directory|nofollow)
+    try:
+        job_fd=os.open(job_name,os.O_RDONLY|directory|nofollow,dir_fd=root_fd)
+        try:
+            snapshot_fd=os.open("status.json",os.O_RDONLY|nofollow,dir_fd=job_fd)
+            with os.fdopen(snapshot_fd,"r",encoding="utf-8") as stream:
+                return json.load(stream)
+        finally:
+            os.close(job_fd)
+    finally:
+        os.close(root_fd)
+
+
 def _restore_local_jobs():
     """Recover completed jobs if the process restarts without losing /tmp."""
     for folder in ROOT.iterdir():
@@ -52,7 +72,7 @@ def _restore_local_jobs():
         path=folder/"status.json"
         try:
             if path.is_symlink() or not path.is_file():continue
-            data=json.loads(path.read_text(encoding="utf-8"))
+            data=_read_job_snapshot(folder.name)
             if time.time()-float(data["created"])>JOB_TTL_SECONDS:continue
             if data.get("status")=="done":
                 clips=data.get("clips",[])
