@@ -253,6 +253,23 @@ def test_restore_completed_job_without_inputs(client, tmp_path):
     assert client.get(f"/api/jobs/{jid}/clips/1").status_code == 404
 
 
+@pytest.mark.parametrize("created", ["NaN", "Infinity", "-Infinity"])
+def test_restore_rejects_non_finite_created_timestamp(client, tmp_path, created):
+    # JSON permits these non-standard numeric tokens in Python's decoder; they
+    # must not make a persisted job immortal or bypass the retention window.
+    jid = "d" * 32
+    folder = tmp_path / jid
+    folder.mkdir()
+    (folder / "status.json").write_text(
+        '{"status":"done","progress":100,"message":"ready","created":'
+        + created + ',"clips":[],"analysis":null}',
+        encoding="utf-8",
+    )
+    main.jobs.clear()
+    main._restore_local_jobs()
+    assert jid not in main.jobs
+
+
 @pytest.mark.parametrize("url", [
     "https://www.youtube.com@127.0.0.1/watch?v=abcdefghijk",
     "https://user@www.youtube.com/watch?v=abcdefghijk",
