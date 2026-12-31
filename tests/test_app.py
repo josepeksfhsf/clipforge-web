@@ -426,6 +426,18 @@ def test_read_job_snapshot_uses_no_follow_open_for_regular_file_and_symlink(tmp_
         main._read_job_snapshot(jid)
 
 
+@pytest.mark.parametrize("missing_flag", ["O_NOFOLLOW", "O_DIRECTORY"])
+def test_read_job_snapshot_fails_closed_without_required_flags(tmp_path, monkeypatch, missing_flag):
+    # Do not silently weaken snapshot protection on unsupported platforms.
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    folder = tmp_path / ("5" * 32)
+    folder.mkdir()
+    (folder / "status.json").write_text(json.dumps({"status": "done"}), encoding="utf-8")
+    monkeypatch.delattr(main.os, missing_flag, raising=False)
+    with pytest.raises(OSError, match="requires O_NOFOLLOW and O_DIRECTORY support"):
+        main._read_job_snapshot(folder.name)
+
+
 def test_read_job_snapshot_rejects_symlinked_job_directory(tmp_path, monkeypatch):
     # Opening the job directory itself with O_NOFOLLOW prevents traversal outside ROOT.
     monkeypatch.setattr(main, "ROOT", tmp_path)
