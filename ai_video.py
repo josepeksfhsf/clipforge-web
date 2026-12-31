@@ -108,9 +108,11 @@ def install_ai_video(app):
         return {"id":pid}
 
     @app.get("/api/ai-video/{pid}")
-    def status(pid:str,request:Request):
+    def status(pid:str,request:Request,response:Response):
         _require_owner(request)
         state=_prediction(pid).get("status")
+        response.headers["Cache-Control"]="private, no-store"
+        response.headers["Pragma"]="no-cache"
         return {"status":"done" if state=="succeeded" else "error" if state in ("failed","canceled","aborted") else "working"}
 
     @app.get("/api/ai-video/{pid}/file")
@@ -121,4 +123,4 @@ def install_ai_video(app):
         if isinstance(output,list):output=output[0] if output else None
         if result.get("status")!="succeeded" or not isinstance(output,str):
             raise HTTPException(410,"El video no está listo o ya expiró.")
-        return Response(_download(output),media_type="video/mp4",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+        return Response(_download(output),media_type="video/mp4",headers={"Cache-Control":"private, no-store","Pragma":"no-cache","X-Content-Type-Options":"nosniff"})
