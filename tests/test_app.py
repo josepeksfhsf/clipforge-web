@@ -265,3 +265,89 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+def test_restore_skips_symlinked_status_snapshot(client, tmp_path):
+    # A snapshot symlink must not make recovery read JSON outside the job folder.
+    jid = "d" * 32
+    folder = main.ROOT / jid
+    folder.mkdir()
+    outside = tmp_path / "outside-status.json"
+    outside.write_text(json.dumps({
+        "status": "done", "progress": 100, "message": "outside",
+        "created": time.time(), "clips": [], "analysis": None,
+        "output_quality": "720"
+    }), encoding="utf-8")
+    (folder / "status.json").symlink_to(outside)
+    main.jobs.clear()
+    main._restore_local_jobs()
+    assert jid not in main.jobs
+
+
+def test_restore_skips_symlinked_job_directory(client, tmp_path):
+    # A directory symlink with a valid-looking job ID must not be traversed.
+    jid = "e" * 32
+    outside = tmp_path / "outside-job"
+    outside.mkdir()
+    (outside / "status.json").write_text(json.dumps({
+        "status": "done", "progress": 100, "message": "outside",
+        "created": time.time(), "clips": [], "analysis": None,
+        "output_quality": "720"
+    }), encoding="utf-8")
+    (main.ROOT / jid).symlink_to(outside, target_is_directory=True)
+    main.jobs.clear()
+    main._restore_local_jobs()
+    assert jid not in main.jobs
+
+def test_cleanup_skips_symlinked_abandoned_job_directory(monkeypatch, tmp_path):
+    # Cleanup must not stat or attempt to remove a symlink target outside ROOT.
+    jid = "f" * 32
+    outside = tmp_path.parent / (tmp_path.name + "-outside-cleanup")
+    outside.mkdir()
+    sentinel = outside / "keep.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+    link = main.ROOT / jid
+    link.symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(main, "JOB_TTL_SECONDS", -1)
+
+    removed = []
+    real_rmtree = main.shutil.rmtree
+
+    def record_rmtree(path, *args, **kwargs):
+        removed.append(path)
+        return real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(main.shutil, "rmtree", record_rmtree)
+    main.cleanup_expired_jobs()
+
+    assert link not in removed
+    assert sentinel.read_text(encoding="utf-8") == "keep"
+    link.unlink()
+    sentinel.unlink()
+    outside.rmdir()
+
+def test_cleanup_removes_replaced_job_symlink_without_touching_target(monkeypatch, tmp_path):
+    # An expired in-memory job may have its folder replaced by a symlink after startup.
+    jid = "a" * 32
+    outside = tmp_path.parent / (tmp_path.name + "-outside-active-cleanup")
+    outside.mkdir()
+    sentinel = outside / "keep.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+    link = main.ROOT / jid
+    link.symlink_to(outside, target_is_directory=True)
+    main.jobs[jid] = {
+        "created": time.time(),
+        "status": "done",
+        "folder": str(link),
+        "clips": [],
+    }
+    monkeypatch.setattr(main, "JOB_TTL_SECONDS", -1)
+
+    main.cleanup_expired_jobs()
+
+    assert jid not in main.jobs
+    assert not link.is_symlink()
+    assert sentinel.read_text(encoding="utf-8") == "keep"
+    sentinel.unlink()
+    outside.rmdir()
+

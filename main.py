@@ -45,11 +45,13 @@ def _persist_job(job_id):
 def _restore_local_jobs():
     """Recover completed jobs if the process restarts without losing /tmp."""
     for folder in ROOT.iterdir():
-        if not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
+        # Never follow symlinks while discovering persisted job snapshots.
+        # A local or leftover symlink must not make recovery read outside ROOT.
+        if folder.is_symlink() or not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}",folder.name):
             continue
         path=folder/"status.json"
         try:
-            if not path.is_file():continue
+            if path.is_symlink() or not path.is_file():continue
             data=json.loads(path.read_text(encoding="utf-8"))
             if time.time()-float(data["created"])>JOB_TTL_SECONDS:continue
             if data.get("status")=="done":
@@ -81,12 +83,19 @@ def cleanup_expired_jobs():
         for key,val in list(jobs.items()):
             if (now-val["created"]>JOB_TTL_SECONDS and key not in publishing
                     and val["status"] not in ("queued","working")):
-                shutil.rmtree(val["folder"],ignore_errors=True)
+                folder_path=Path(val["folder"])
+                # A job directory can be replaced after startup; unlink a symlink itself,
+                # never pass it to recursive deletion or touch its external target.
+                if folder_path.is_symlink():
+                    folder_path.unlink(missing_ok=True)
+                else:
+                    shutil.rmtree(folder_path,ignore_errors=True)
                 del jobs[key]
         # Clear abandoned folders left behind after a process restart.
         for folder in ROOT.iterdir():
             try:
-                if (folder.is_dir() and re.fullmatch(r"[a-f0-9]{32}",folder.name)
+                if (not folder.is_symlink() and folder.is_dir()
+                        and re.fullmatch(r"[a-f0-9]{32}",folder.name)
                         and folder.name not in jobs and now-folder.stat().st_mtime>JOB_TTL_SECONDS):
                     shutil.rmtree(folder,ignore_errors=True)
             except OSError:
