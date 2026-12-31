@@ -44,8 +44,11 @@ def _persist_job(job_id):
 
 def _read_job_snapshot(job_name):
     """Read a snapshot through no-follow directory descriptors to avoid symlink races."""
-    nofollow=getattr(os,"O_NOFOLLOW",0)
-    directory=getattr(os,"O_DIRECTORY",0)
+    # Fail closed on platforms that cannot guarantee no-follow directory/file opens.
+    if not hasattr(os,"O_NOFOLLOW") or not hasattr(os,"O_DIRECTORY"):
+        raise OSError("Secure snapshot restore requires O_NOFOLLOW and O_DIRECTORY support")
+    nofollow=os.O_NOFOLLOW
+    directory=os.O_DIRECTORY
     root_fd=os.open(ROOT,os.O_RDONLY|directory|nofollow)
     try:
         job_fd=os.open(job_name,os.O_RDONLY|directory|nofollow,dir_fd=root_fd)
