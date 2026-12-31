@@ -51,7 +51,8 @@ def _restore_local_jobs():
         try:
             if not path.is_file():continue
             data=json.loads(path.read_text(encoding="utf-8"))
-            if time.time()-float(data["created"])>JOB_TTL_SECONDS:continue
+            created=float(data["created"])
+            if not math.isfinite(created) or time.time()-created>JOB_TTL_SECONDS:continue
             if data.get("status")=="done":
                 clips=data.get("clips",[])
                 if not clips or any(not (folder/f"short_{i}.mp4").is_file()
