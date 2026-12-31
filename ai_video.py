@@ -73,12 +73,12 @@ def _download(url):
         parsed=urllib.parse.urlparse(url)
         host=parsed.hostname or ""
         if (parsed.scheme!="https" or parsed.username is not None or parsed.password is not None
-                or parsed.port is not None or not (host=="replicate.delivery" or host.endswith(".replicate.delivery"))):
+                or parsed.port is not None or host!="replicate.delivery"):
             raise ValueError("host")
     except ValueError:
         raise HTTPException(502,"La dirección del video no es válida.") from None
+    # El CDN es otro origen: nunca reenviar el token privado de la API.
     req=urllib.request.Request(url)
-    req.add_unredirected_header("Authorization","Bearer "+_token())
     if not _DOWNLOAD_SLOT.acquire(blocking=False):
         raise HTTPException(503,"Ya hay una descarga de video IA en curso.")
     try:
