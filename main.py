@@ -523,8 +523,10 @@ def download_all_clips(j:str):
         count=len(job.get("clips",[]))
     if count<1 or count>12:
         raise HTTPException(404,"Este trabajo no tiene clips disponibles.")
+    if folder.is_symlink() or not folder.is_dir():
+        raise HTTPException(410,"Los archivos expiraron. Vuelve a generar los clips.")
     paths=[folder/f"short_{n}.mp4" for n in range(1,count+1)]
-    if any(not p.is_file() for p in paths):
+    if any(p.is_symlink() or not p.is_file() for p in paths):
         raise HTTPException(410,"Los archivos expiraron. Vuelve a generar los clips.")
     total=sum(p.stat().st_size for p in paths)
     if total>ARCHIVE_MAX_BYTES:
@@ -550,8 +552,10 @@ def clip(j:str,number:int):
     with mutex:
         if j not in jobs or jobs[j]["status"]!="done" or number<1 or number>len(jobs[j]["clips"]):
             raise HTTPException(404,"Clip no encontrado.")
-        path=Path(jobs[j]["folder"])/f"short_{number}.mp4"
-    if not path.is_file():raise HTTPException(404,"Clip no disponible.")
+        folder=Path(jobs[j]["folder"])
+        path=folder/f"short_{number}.mp4"
+    if folder.is_symlink() or not folder.is_dir() or path.is_symlink() or not path.is_file():
+        raise HTTPException(404,"Clip no disponible.")
     return FileResponse(path,media_type="video/mp4",filename=f"ClipForge_Short_{number}.mp4",
                         headers={"Cache-Control":"private, no-store"})
 
