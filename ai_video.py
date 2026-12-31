@@ -77,8 +77,8 @@ def _download(url):
             raise ValueError("host")
     except ValueError:
         raise HTTPException(502,"La dirección del video no es válida.") from None
+    # Replicate delivery URLs are signed; never forward the API bearer token to the CDN.
     req=urllib.request.Request(url)
-    req.add_unredirected_header("Authorization","Bearer "+_token())
     if not _DOWNLOAD_SLOT.acquire(blocking=False):
         raise HTTPException(503,"Ya hay una descarga de video IA en curso.")
     try:
