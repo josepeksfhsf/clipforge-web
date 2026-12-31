@@ -50,3 +50,20 @@ def test_download_rejects_untrusted_cdn_hosts_before_network(url, monkeypatch):
     with pytest.raises(HTTPException) as error:
         ai_video._download(url)
     assert error.value.status_code == 502
+
+
+def test_download_redirect_handler_refuses_cross_origin_redirects():
+    """A trusted CDN response must not redirect the downloader to another host."""
+    import urllib.request
+
+    handler = ai_video._NoRedirect()
+    request = urllib.request.Request("https://replicate.delivery/video.mp4")
+    redirected = handler.redirect_request(
+        request,
+        None,
+        302,
+        "Found",
+        {},
+        "https://attacker.example/collect",
+    )
+    assert redirected is None
