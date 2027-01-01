@@ -73,6 +73,17 @@ MAX_BYTES=500*1024*1024
 MAX_ACTIVE_JOBS=2
 incoming_slots=threading.BoundedSemaphore(MAX_ACTIVE_JOBS)
 
+def _is_job_folder_within_root(folder):
+    """Only remove job folders that resolve strictly inside the configured root."""
+    try:
+        root = ROOT.resolve()
+        candidate = Path(folder).resolve()
+        candidate.relative_to(root)
+        return candidate != root
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
 def cleanup_expired_jobs():
     with mutex, UPLOAD_LOCK:
         publishing={v.get("job_id") for v in UPLOADS.values()
@@ -81,7 +92,9 @@ def cleanup_expired_jobs():
         for key,val in list(jobs.items()):
             if (now-val["created"]>JOB_TTL_SECONDS and key not in publishing
                     and val["status"] not in ("queued","working")):
-                shutil.rmtree(val["folder"],ignore_errors=True)
+                # A corrupt/stale job record must never make cleanup delete outside ROOT.
+                if _is_job_folder_within_root(val.get("folder", "")):
+                    shutil.rmtree(Path(val["folder"]).resolve(),ignore_errors=True)
                 del jobs[key]
         # Clear abandoned folders left behind after a process restart.
         for folder in ROOT.iterdir():
