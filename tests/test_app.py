@@ -273,3 +273,41 @@ def test_reject_unsafe_or_non_video_urls(client, url):
     response = client.post("/api/jobs", data={"rights": "true", "url": url})
     assert response.status_code == 400
     assert not main.jobs
+
+
+
+def test_upload_middleware_rejects_missing_or_malformed_content_length_before_parsing():
+    import asyncio
+    from starlette.requests import Request
+    from starlette.responses import JSONResponse
+
+    async def check(headers):
+        scope = {
+            "type": "http",
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/api/jobs",
+            "raw_path": b"/api/jobs",
+            "query_string": b"",
+            "headers": headers,
+            "server": ("testserver", 80),
+            "client": ("testclient", 12345),
+            "root_path": "",
+        }
+        request = Request(scope)
+        called = False
+
+        async def call_next(_request):
+            nonlocal called
+            called = True
+            return JSONResponse({"parsed": True})
+
+        response = await main.reject_oversized_upload(request, call_next)
+        assert response.status_code == 411
+        assert called is False
+
+    for headers in ([], [(b"content-length", b"chunked")],
+                    [(b"content-length", b"-1")],
+                    [(b"content-length", b"1.5")]):
+        asyncio.run(check(headers))
