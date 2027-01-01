@@ -21,6 +21,9 @@ def isolated(tmp_path, monkeypatch):
     main.jobs.clear()  # preserve the object captured by YouTube routes
     monkeypatch.setattr(yt, "UPLOADS", {})
     monkeypatch.setattr(social_studio, "_AI_CALLS", [])
+    # Keep process-local AI video quota and prediction state isolated per test.
+    monkeypatch.setattr(ai_video, "_CALLS", [])
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {})
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     yield
@@ -42,6 +45,11 @@ def video(tmp_path_factory):
 def post(client, video, **extra):
     return client.post("/api/jobs", data={"rights":"true","length":"15","count":"1",**extra},
         files={"file":("a.mp4",video,"video/mp4")})
+
+def test_ai_video_state_is_isolated_per_test():
+    assert ai_video._CALLS == []
+    assert ai_video._PREDICTIONS == {}
+
 
 def test_generate_and_cleanup(client,video):
     response=post(client,video,title="100% real %{pts}")
@@ -173,14 +181,14 @@ def test_ai_video_owner_only_and_limit(client,monkeypatch):
         calls.append(payload)
         return {"id":"abcdefghij1234","status":"succeeded","output":"https://evil.example/x.mp4"}
     monkeypatch.setenv("REPLICATE_API_TOKEN","test-token")
-    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-123")
+    monkeypatch.setenv("CLIPFORGE_OWNER_KEY","clave-larga-de-prueba-1234567890")
     monkeypatch.setenv("CLIPFORGE_AI_VIDEO_DAILY_LIMIT","1")
     monkeypatch.setattr(ai_video,"_CALLS",[])
     monkeypatch.setattr(ai_video,"_replicate",fake)
     body={"prompt":"un zorro en la nieve"}
     assert client.post("/api/ai-video",json=body).status_code==403
     assert not calls
-    good={"x-clipforge-owner-key":"clave-larga-de-prueba-123"}
+    good={"x-clipforge-owner-key":"clave-larga-de-prueba-1234567890"}
     assert client.post("/api/ai-video",json=body,headers=good).status_code==202
     assert calls[0]["input"]["aspect_ratio"]=="9:16"
     assert client.post("/api/ai-video",json=body,headers=good).status_code==429

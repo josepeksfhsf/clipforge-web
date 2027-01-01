@@ -1,4 +1,4 @@
-"""Owner-only text-to-video via Replicate. No requests until explicitly configured."""
+""""Owner-only text-to-video via Replicate. No requests until explicitly configured."""
 import hmac
 import json
 import os
@@ -17,6 +17,9 @@ MAX_VIDEO_BYTES=60*1024*1024
 _CALLS=[]
 _LOCK=threading.Lock()
 _DOWNLOAD_SLOT=threading.BoundedSemaphore(1)
+_PREDICTION_TTL_SECONDS=24*60*60
+_PREDICTIONS={}
+_PREDICTION_LOCK=threading.Lock()
 
 def _token():
     return os.getenv("REPLICATE_API_TOKEN","").strip()
@@ -25,7 +28,8 @@ def _owner_key():
     return os.getenv("CLIPFORGE_OWNER_KEY","").strip()
 
 def ai_video_available():
-    return bool(_token() and len(_owner_key())>=16)
+    # Match the owner's 32-byte minimum; count UTF-8 bytes, not characters.
+    return bool(_token() and len(_owner_key().encode("utf-8"))>=32)
 
 def _require_owner(request):
     if not ai_video_available():
@@ -51,6 +55,21 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER=urllib.request.build_opener(_NoRedirect())
 
 def _replicate(url,payload=None):
+    # This helper attaches the private Bearer token: fail closed unless the
+    # destination is the exact Replicate API origin, never a CDN or user URL.
+    try:
+        parsed=urllib.parse.urlparse(url)
+        allowed_path = (
+            parsed.path == "/v1/models/wan-video/wan-2.2-t2v-fast/predictions"
+            or re.fullmatch(r"/v1/predictions/[a-z0-9]{10,64}", parsed.path)
+        )
+        if (parsed.scheme!="https" or parsed.hostname!="api.replicate.com"
+                or parsed.username is not None or parsed.password is not None
+                or parsed.port is not None or parsed.query or parsed.fragment
+                or not allowed_path):
+            raise ValueError("untrusted Replicate API URL")
+    except ValueError:
+        raise HTTPException(502,"La dirección de la API de video no es válida.") from None
     req=urllib.request.Request(url,data=None if payload is None else json.dumps(payload).encode("utf-8"),
         headers={"Content-Type":"application/json","Accept":"application/json"},
         method="GET" if payload is None else "POST")
@@ -66,6 +85,17 @@ def _replicate(url,payload=None):
 def _prediction(pid):
     if not re.fullmatch(r"[a-z0-9]{10,64}",pid):
         raise HTTPException(404,"Video no encontrado.")
+    # IDs are process-local until durable per-user storage is implemented.
+    # Expire old entries so this allow-list cannot grow without bound.
+    now=time.time()
+    with _PREDICTION_LOCK:
+        for old_id,created_at in list(_PREDICTIONS.items()):
+            if now-created_at>=_PREDICTION_TTL_SECONDS:
+                del _PREDICTIONS[old_id]
+        created_at=_PREDICTIONS.get(pid)
+        if created_at is None or now-created_at>=_PREDICTION_TTL_SECONDS:
+            _PREDICTIONS.pop(pid,None)
+            raise HTTPException(404,"Video no encontrado.")
     return _replicate(STATUS_URL+pid)
 
 def _download(url):
@@ -73,12 +103,12 @@ def _download(url):
         parsed=urllib.parse.urlparse(url)
         host=parsed.hostname or ""
         if (parsed.scheme!="https" or parsed.username is not None or parsed.password is not None
-                or parsed.port is not None or not (host=="replicate.delivery" or host.endswith(".replicate.delivery"))):
+                or parsed.port is not None or host!="replicate.delivery"):
             raise ValueError("host")
     except ValueError:
         raise HTTPException(502,"La dirección del video no es válida.") from None
+    # The media CDN is a separate origin; never forward the Replicate API bearer token.
     req=urllib.request.Request(url)
-    req.add_unredirected_header("Authorization","Bearer "+_token())
     if not _DOWNLOAD_SLOT.acquire(blocking=False):
         raise HTTPException(503,"Ya hay una descarga de video IA en curso.")
     try:
@@ -105,6 +135,12 @@ def install_ai_video(app):
         pid=result.get("id")
         if not isinstance(pid,str) or not re.fullmatch(r"[a-z0-9]{10,64}",pid):
             raise HTTPException(502,"Replicate no confirmó la generación.")
+        with _PREDICTION_LOCK:
+            now=time.time()
+            for old_id,created_at in list(_PREDICTIONS.items()):
+                if now-created_at>=_PREDICTION_TTL_SECONDS:
+                    del _PREDICTIONS[old_id]
+            _PREDICTIONS[pid]=now
         return {"id":pid}
 
     @app.get("/api/ai-video/{pid}")
