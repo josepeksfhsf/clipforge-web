@@ -87,6 +87,7 @@ def test_download_rejects_untrusted_cdn_urls(monkeypatch):
     monkeypatch.setattr(ai_video, "_OPENER", UnexpectedOpener())
     for url in ("http://replicate.delivery/video.mp4",
         "https://replicate.delivery.evil.example/video.mp4",
+        "https://attacker.replicate.delivery/video.mp4",
         "https://evilreplicate.delivery/video.mp4",
         "https://user@replicate.delivery/video.mp4",
         "https://replicate.delivery:443/video.mp4"):
