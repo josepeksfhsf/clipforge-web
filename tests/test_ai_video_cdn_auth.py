@@ -237,3 +237,30 @@ def test_replicate_create_endpoint_keeps_bearer_on_exact_model_path(monkeypatch)
         {"input": {"prompt": "test", "aspect_ratio": "9:16"}},
     )
     assert result == {"id": "abcdefghij1234"}
+
+
+def test_prediction_expires_at_exact_ttl_boundary(monkeypatch):
+    """A prediction is expired once its age reaches the configured TTL."""
+    import pytest
+    from fastapi import HTTPException
+
+    prediction_id = "abcdefghij1234"
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {prediction_id: 100.0})
+    monkeypatch.setattr(
+        ai_video.time,
+        "time",
+        lambda: 100.0 + ai_video._PREDICTION_TTL_SECONDS,
+    )
+    provider_calls = []
+    monkeypatch.setattr(
+        ai_video,
+        "_replicate",
+        lambda url, payload=None: provider_calls.append((url, payload)),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        ai_video._prediction(prediction_id)
+
+    assert error.value.status_code == 404
+    assert provider_calls == []
+    assert prediction_id not in ai_video._PREDICTIONS
