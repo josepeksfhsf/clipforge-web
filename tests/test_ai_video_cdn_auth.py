@@ -64,6 +64,11 @@ def test_replicate_api_helper_rejects_untrusted_destinations_before_sending_bear
         "https://api.replicate.com:443/v1/predictions/testprediction123",
         "https://api.replicate.com/v1/predictions/testprediction123?next=https://attacker.example",
         "https://api.replicate.com.evil.example/v1/predictions/testprediction123",
+        "https://api.replicate.com/v1/users",
+        "https://api.replicate.com/v1/predictions/short",
+        "https://api.replicate.com/v1/predictions/testprediction123/extra",
+        "https://api.replicate.com/v1/models/other/model/predictions",
+        "https://api.replicate.com/v1/models/wan-video/wan-2.2-t2v-fast/predictions/extra",
     )
     for url in urls:
         with pytest.raises(HTTPException) as error:
@@ -209,3 +214,25 @@ def test_prediction_registration_prunes_expired_entries(monkeypatch):
     assert ai_video._prediction("activeid1234") == {"status": "succeeded"}
     assert "expiredid123" not in ai_video._PREDICTIONS
     assert "activeid1234" in ai_video._PREDICTIONS
+
+
+def test_replicate_create_endpoint_keeps_bearer_on_exact_model_path(monkeypatch):
+    class FakeReply:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, limit): return b'{"id":"abcdefghij1234"}'
+
+    class InspectingOpener:
+        def open(self, request, timeout):
+            assert request.full_url == ai_video.CREATE_URL
+            assert request.get_method() == "POST"
+            assert request.get_header("Authorization") == "Bearer test-api-token"
+            return FakeReply()
+
+    monkeypatch.setattr(ai_video, "_token", lambda: "test-api-token")
+    monkeypatch.setattr(ai_video, "_OPENER", InspectingOpener())
+    result = ai_video._replicate(
+        ai_video.CREATE_URL,
+        {"input": {"prompt": "test", "aspect_ratio": "9:16"}},
+    )
+    assert result == {"id": "abcdefghij1234"}
