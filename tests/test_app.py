@@ -21,6 +21,9 @@ def isolated(tmp_path, monkeypatch):
     main.jobs.clear()  # preserve the object captured by YouTube routes
     monkeypatch.setattr(yt, "UPLOADS", {})
     monkeypatch.setattr(social_studio, "_AI_CALLS", [])
+    # Keep process-local AI video quota and prediction state isolated per test.
+    monkeypatch.setattr(ai_video, "_CALLS", [])
+    monkeypatch.setattr(ai_video, "_PREDICTIONS", {})
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     yield
@@ -42,6 +45,11 @@ def video(tmp_path_factory):
 def post(client, video, **extra):
     return client.post("/api/jobs", data={"rights":"true","length":"15","count":"1",**extra},
         files={"file":("a.mp4",video,"video/mp4")})
+
+def test_ai_video_state_is_isolated_per_test():
+    assert ai_video._CALLS == []
+    assert ai_video._PREDICTIONS == {}
+
 
 def test_generate_and_cleanup(client,video):
     response=post(client,video,title="100% real %{pts}")
