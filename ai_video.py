@@ -59,10 +59,14 @@ def _replicate(url,payload=None):
     # destination is the exact Replicate API origin, never a CDN or user URL.
     try:
         parsed=urllib.parse.urlparse(url)
+        allowed_path = (
+            parsed.path == "/v1/models/wan-video/wan-2.2-t2v-fast/predictions"
+            or re.fullmatch(r"/v1/predictions/[a-z0-9]{10,64}", parsed.path)
+        )
         if (parsed.scheme!="https" or parsed.hostname!="api.replicate.com"
                 or parsed.username is not None or parsed.password is not None
                 or parsed.port is not None or parsed.query or parsed.fragment
-                or not parsed.path.startswith("/v1/")):
+                or not allowed_path):
             raise ValueError("untrusted Replicate API URL")
     except ValueError:
         raise HTTPException(502,"La dirección de la API de video no es válida.") from None
