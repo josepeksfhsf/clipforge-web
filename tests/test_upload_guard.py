@@ -1,4 +1,6 @@
 """Regression tests for the upload-size middleware's fail-closed header handling."""
+import asyncio
+
 import pytest
 from starlette.requests import Request
 
@@ -14,8 +16,7 @@ import main
         [(b"content-length", "１２３".encode("utf-8"))],
     ],
 )
-@pytest.mark.asyncio
-async def test_upload_guard_rejects_missing_or_malformed_content_length_before_body_parse(headers):
+def test_upload_guard_rejects_missing_or_malformed_content_length_before_body_parse(headers):
     """Unknown or ambiguous request sizes must be rejected before FastAPI parses multipart data."""
     scope = {
         "type": "http",
@@ -38,7 +39,10 @@ async def test_upload_guard_rejects_missing_or_malformed_content_length_before_b
         downstream_called = True
         pytest.fail("The upload body must not be parsed when Content-Length is invalid.")
 
-    response = await main.reject_oversized_upload(request, call_next)
+    async def exercise_middleware():
+        return await main.reject_oversized_upload(request, call_next)
+
+    response = asyncio.run(exercise_middleware())
 
     assert response.status_code == 411
     assert downstream_called is False
