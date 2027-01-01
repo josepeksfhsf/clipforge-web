@@ -80,3 +80,30 @@ def test_cleanup_never_removes_expired_job_folder_outside_root(tmp_path, monkeyp
 
     assert job_id not in main.jobs
     assert protected.read_text(encoding="utf-8") == "must survive"
+
+def test_cleanup_never_removes_symlink_target_outside_root(tmp_path, monkeypatch):
+    root = tmp_path / "jobs"
+    root.mkdir()
+    outside = tmp_path / "external"
+    outside.mkdir()
+    protected = outside / "keep.txt"
+    protected.write_text("must survive", encoding="utf-8")
+
+    job_id = "e" * 32
+    linked_folder = root / job_id
+    linked_folder.symlink_to(outside, target_is_directory=True)
+
+    monkeypatch.setattr(main, "ROOT", root)
+    monkeypatch.setattr(main, "jobs", {})
+    monkeypatch.setattr(main, "UPLOADS", {})
+    main.jobs[job_id] = {
+        "status": "done",
+        "created": time.time() - main.JOB_TTL_SECONDS - 10,
+        "folder": str(linked_folder),
+        "clips": [{}],
+    }
+
+    main.cleanup_expired_jobs()
+
+    assert job_id not in main.jobs
+    assert protected.read_text(encoding="utf-8") == "must survive"
