@@ -2,6 +2,8 @@
 import os
 import time
 
+import pytest
+
 import main
 
 
@@ -168,3 +170,68 @@ def test_cleanup_unlinks_in_root_symlink_without_deleting_another_job(tmp_path, 
     assert target_id in main.jobs
     assert not redirected.is_symlink()
     assert protected.read_bytes() == b"another active job"
+
+
+def test_cleanup_discards_corrupt_job_metadata_without_deleting_files(tmp_path, monkeypatch):
+    root = tmp_path / "jobs"
+    root.mkdir()
+    folder = root / ("9" * 32)
+    folder.mkdir()
+    protected = folder / "keep.mp4"
+    protected.write_bytes(b"preserve files when metadata is corrupt")
+
+    monkeypatch.setattr(main, "ROOT", root)
+    monkeypatch.setattr(main, "jobs", {
+        "9" * 32: {
+            "status": "done",
+            # Missing "created" reproduces a truncated/corrupt persisted snapshot.
+            "folder": str(folder),
+            "clips": [],
+        }
+    })
+    monkeypatch.setattr(main, "UPLOADS", {})
+
+    # Cleanup must not raise KeyError or trust a malformed record's path.
+    main.cleanup_expired_jobs()
+
+    assert "9" * 32 not in main.jobs
+    assert folder.is_dir()
+    assert protected.read_bytes() == b"preserve files when metadata is corrupt"
+
+
+@pytest.mark.parametrize("created", [None, "not-a-timestamp", float("nan"), float("inf"), float("-inf")])
+def test_cleanup_discards_invalid_timestamps_without_deleting_files(tmp_path, monkeypatch, created):
+    root = tmp_path / "jobs"
+    root.mkdir()
+    folder = root / ("8" * 32)
+    folder.mkdir()
+    protected = folder / "keep.mp4"
+    protected.write_bytes(b"invalid timestamp must not delete files")
+
+    monkeypatch.setattr(main, "ROOT", root)
+    monkeypatch.setattr(main, "jobs", {
+        "8" * 32: {
+            "status": "done",
+            "created": created,
+            "folder": str(folder),
+            "clips": [],
+        }
+    })
+    monkeypatch.setattr(main, "UPLOADS", {})
+
+    main.cleanup_expired_jobs()
+
+    assert "8" * 32 not in main.jobs
+    assert protected.read_bytes() == b"invalid timestamp must not delete files"
+
+
+def test_cleanup_discards_non_dict_job_record_without_crashing(tmp_path, monkeypatch):
+    root = tmp_path / "jobs"
+    root.mkdir()
+    monkeypatch.setattr(main, "ROOT", root)
+    monkeypatch.setattr(main, "jobs", {"7" * 32: ["corrupt", "snapshot"]})
+    monkeypatch.setattr(main, "UPLOADS", {})
+
+    main.cleanup_expired_jobs()
+
+    assert "7" * 32 not in main.jobs
