@@ -141,7 +141,7 @@ class AccountStore:
 
     def revoke_session(self, token: str) -> None:
         # Match resolve_session's input bound before hashing untrusted token material.
-        if not isinstance(token, str) or not token or len(token) > 256:
+        if not isinstance(token, str) or not token or len(token) > 256 or not token.isascii():
             return
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
         with self._connect() as db:
