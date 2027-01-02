@@ -93,8 +93,16 @@ def cleanup_expired_jobs():
             if (now-val["created"]>JOB_TTL_SECONDS and key not in publishing
                     and val["status"] not in ("queued","working")):
                 # A corrupt/stale job record must never make cleanup delete outside ROOT.
-                if _is_job_folder_within_root(val.get("folder", "")):
-                    shutil.rmtree(Path(val["folder"]).resolve(),ignore_errors=True)
+                job_folder = Path(val.get("folder", ""))
+                # Never recurse through a symlink, even when its target is inside ROOT.
+                # A job record must not be able to redirect cleanup into another job.
+                if job_folder.is_symlink():
+                    try:
+                        job_folder.unlink()
+                    except OSError:
+                        pass
+                elif _is_job_folder_within_root(job_folder):
+                    shutil.rmtree(job_folder.resolve(),ignore_errors=True)
                 del jobs[key]
         # Clear abandoned folders left behind after a process restart.
         for folder in ROOT.iterdir():

@@ -130,3 +130,41 @@ def test_cleanup_unlinks_stale_orphan_symlink_without_touching_target(tmp_path, 
     assert not orphan_link.is_symlink()
     assert outside.is_dir()
     assert protected.read_text(encoding="utf-8") == "must survive"
+
+
+def test_cleanup_unlinks_in_root_symlink_without_deleting_another_job(tmp_path, monkeypatch):
+    root = tmp_path / "jobs"
+    root.mkdir()
+    target_id = "a" * 32
+    target = root / target_id
+    target.mkdir()
+    protected = target / "keep.mp4"
+    protected.write_bytes(b"another active job")
+
+    expired_id = "b" * 32
+    redirected = root / expired_id
+    redirected.symlink_to(target, target_is_directory=True)
+
+    monkeypatch.setattr(main, "ROOT", root)
+    monkeypatch.setattr(main, "jobs", {
+        target_id: {
+            "status": "working",
+            "created": time.time(),
+            "folder": str(target),
+            "clips": [],
+        },
+        expired_id: {
+            "status": "done",
+            "created": time.time() - main.JOB_TTL_SECONDS - 10,
+            "folder": str(redirected),
+            "clips": [{}],
+        },
+    })
+    monkeypatch.setattr(main, "UPLOADS", {})
+
+    main.cleanup_expired_jobs()
+
+    assert expired_id not in main.jobs
+    assert target_id in main.jobs
+    assert not redirected.is_symlink()
+    assert protected.read_bytes() == b"another active job"
