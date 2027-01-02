@@ -176,7 +176,7 @@ def test_non_ascii_session_tokens_are_rejected_before_hashing(tmp_path, monkeypa
         patch.setattr("accounts.hashlib.sha256", unexpected_hash)
         assert accounts.resolve_session("token-\u2603") is None
         accounts.revoke_session("token-\u2603")
-        assert accounts.resolve_session("\\ud800") is None
+        assert accounts.resolve_session("\ud800") is None
         accounts.revoke_session("\\ud800")
 
     assert accounts.resolve_session(valid_token) == user_id
