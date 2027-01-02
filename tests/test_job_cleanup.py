@@ -107,3 +107,26 @@ def test_cleanup_never_removes_symlink_target_outside_root(tmp_path, monkeypatch
 
     assert job_id not in main.jobs
     assert protected.read_text(encoding="utf-8") == "must survive"
+
+def test_cleanup_unlinks_stale_orphan_symlink_without_touching_target(tmp_path, monkeypatch):
+    root = tmp_path / "jobs"
+    root.mkdir()
+    outside = tmp_path / "external"
+    outside.mkdir()
+    protected = outside / "keep.txt"
+    protected.write_text("must survive", encoding="utf-8")
+
+    orphan_link = root / ("f" * 32)
+    orphan_link.symlink_to(outside, target_is_directory=True)
+    old = time.time() - main.JOB_TTL_SECONDS - 10
+    os.utime(orphan_link, (old, old), follow_symlinks=False)
+
+    monkeypatch.setattr(main, "ROOT", root)
+    monkeypatch.setattr(main, "jobs", {})
+    monkeypatch.setattr(main, "UPLOADS", {})
+
+    main.cleanup_expired_jobs()
+
+    assert not orphan_link.is_symlink()
+    assert outside.is_dir()
+    assert protected.read_text(encoding="utf-8") == "must survive"
