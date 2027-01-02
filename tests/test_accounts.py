@@ -1,5 +1,6 @@
 """Regression tests for the persistent account foundation (no external services)."""
 import sqlite3
+import stat
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -14,6 +15,16 @@ def store(tmp_path, ttl=3600):
 def seed_credits(db_path, user_id, credits):
     with sqlite3.connect(db_path) as db:
         db.execute("UPDATE users SET credits=? WHERE id=?", (credits, user_id))
+
+
+def test_account_database_file_is_owner_only_on_posix(tmp_path):
+    import os
+
+    if os.name != "posix":
+        pytest.skip("POSIX file permissions are not available on this platform")
+    accounts = store(tmp_path)
+    mode = stat.S_IMODE((tmp_path / "accounts.sqlite3").stat().st_mode)
+    assert mode == 0o600
 
 
 def test_passwords_are_hashed_and_authentication_is_case_insensitive(tmp_path):
