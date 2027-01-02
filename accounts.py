@@ -7,6 +7,7 @@ Only Python's standard library is required.
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 import hmac
 import os
 import re
@@ -68,11 +69,24 @@ class AccountStore:
         if os.name == "posix":
             os.chmod(self.path, 0o600)
 
+    @contextmanager
     def _connect(self):
+        """Yield a configured SQLite connection and always close it afterwards.
+
+        sqlite3.Connection's context manager commits or rolls back transactions but
+        does not close the connection. AccountStore opens short-lived connections for
+        each operation, so leaving them open leaks file descriptors under sustained use.
+        """
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON")
-        return db
+        try:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
+            yield db
+        except BaseException:
+            db.rollback()
+            raise
+        finally:
+            db.close()
 
     @staticmethod
     def _password_hash(password: str, salt: bytes) -> bytes:

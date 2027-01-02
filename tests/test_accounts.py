@@ -180,3 +180,23 @@ def test_non_ascii_session_tokens_are_rejected_before_hashing(tmp_path, monkeypa
         accounts.revoke_session("\ud800")
 
     assert accounts.resolve_session(valid_token) == user_id
+
+def test_account_store_closes_each_sqlite_connection(tmp_path, monkeypatch):
+    accounts = store(tmp_path)
+    original_connect = sqlite3.connect
+    opened = []
+
+    def tracking_connect(*args, **kwargs):
+        connection = original_connect(*args, **kwargs)
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr("accounts.sqlite3.connect", tracking_connect)
+
+    with accounts._connect() as db:
+        assert db.execute("SELECT 1").fetchone()[0] == 1
+
+    assert len(opened) == 1
+    with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+        opened[0].execute("SELECT 1")
+
