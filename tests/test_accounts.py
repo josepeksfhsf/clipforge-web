@@ -43,13 +43,15 @@ def test_session_token_is_not_stored_and_expires_or_can_be_revoked(tmp_path):
     user_id = accounts.register("session@example.com", "a-strong-password")
     token = accounts.create_session(user_id, now=1000)
     assert accounts.resolve_session(token, now=1001) == user_id
+    with sqlite3.connect(accounts.path) as db:
+        stored_hash = db.execute("SELECT token_hash FROM sessions").fetchone()[0]
+    import hashlib
+    assert stored_hash == hashlib.sha256(token.encode("ascii")).hexdigest()
+    assert token not in stored_hash
     assert accounts.resolve_session(token, now=1120) is None
     token2 = accounts.create_session(user_id, now=2000)
     accounts.revoke_session(token2)
     assert accounts.resolve_session(token2, now=2001) is None
-    with sqlite3.connect(accounts.path) as db:
-        stored = db.execute("SELECT token_hash FROM sessions").fetchall()
-    assert all(token not in row[0] for row in stored)
 
 
 def test_job_ownership_is_persistent_and_isolated_between_accounts(tmp_path):
