@@ -71,8 +71,11 @@ def test_credit_debit_is_idempotent_and_persistent(tmp_path):
     user_id = accounts.register("credits@example.com", "credits-strong-password")
     seed_credits(accounts.path, user_id, 10)
     assert accounts.debit_credits(user_id, 4, "job-123") == 6
-    # A retry with the same key must not debit twice.
+    # A retry with the same key and amount must not debit twice.
     assert accounts.debit_credits(user_id, 4, "job-123") == 6
+    # Reusing the same key for a different charge must fail closed.
+    with pytest.raises(ValueError, match="different amount"):
+        accounts.debit_credits(user_id, 5, "job-123")
     assert AccountStore(accounts.path).balance(user_id) == 6
 
 
