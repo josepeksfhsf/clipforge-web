@@ -40,6 +40,12 @@ def test_passwords_are_hashed_and_authentication_is_case_insensitive(tmp_path):
     assert len(salt) == 16 and len(digest) == 32
 
 
+def test_authentication_rejects_password_over_registration_limit(tmp_path):
+    accounts = store(tmp_path)
+    accounts.register("bounded@example.com", "a-strong-password")
+    assert accounts.authenticate("bounded@example.com", "x" * 257) is None
+
+
 def test_registration_rejects_weak_password_and_duplicate_email(tmp_path):
     accounts = store(tmp_path)
     with pytest.raises(ValueError):
