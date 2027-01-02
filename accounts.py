@@ -15,7 +15,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-_EMAIL = re.compile(r"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+_EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 _MAX_EMAIL_LENGTH = 254
 _PBKDF2_ROUNDS = 310_000
 
