@@ -132,3 +132,18 @@ def test_oversized_login_is_rejected_before_pbkdf2(tmp_path, monkeypatch):
 
     monkeypatch.setattr(accounts, "_password_hash", unexpected_hash)
     assert accounts.authenticate("guard@example.com", "x" * 257) is None
+
+
+def test_oversized_session_revocation_is_rejected_before_hashing(tmp_path, monkeypatch):
+    accounts = store(tmp_path)
+    user_id = accounts.register("revoke@example.com", "a-strong-password")
+    token = accounts.create_session(user_id)
+
+    def unexpected_hash(*_args, **_kwargs):
+        pytest.fail("Session revocation must not hash oversized attacker-controlled input")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("accounts.hashlib.sha256", unexpected_hash)
+        accounts.revoke_session("x" * 257)
+
+    assert accounts.resolve_session(token) == user_id
