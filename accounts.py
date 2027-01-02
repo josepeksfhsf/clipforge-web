@@ -15,7 +15,8 @@ import sqlite3
 import time
 from pathlib import Path
 
-_EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+_EMAIL = re.compile(r"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+_MAX_EMAIL_LENGTH = 254
 _PBKDF2_ROUNDS = 310_000
 
 
@@ -79,7 +80,7 @@ class AccountStore:
 
     def register(self, email: str, password: str) -> str:
         email = email.strip().casefold() if isinstance(email, str) else ""
-        if not _EMAIL.fullmatch(email):
+        if len(email) > _MAX_EMAIL_LENGTH or not _EMAIL.fullmatch(email):
             raise ValueError("Invalid email address.")
         if not isinstance(password, str) or len(password) < 12 or len(password) > 256:
             raise ValueError("Password must contain between 12 and 256 characters.")
@@ -100,6 +101,8 @@ class AccountStore:
         if not isinstance(password, str) or len(password) > 256:
             return None
         email = email.strip().casefold() if isinstance(email, str) else ""
+        if len(email) > _MAX_EMAIL_LENGTH or not _EMAIL.fullmatch(email):
+            return None
         with self._connect() as db:
             row = db.execute("SELECT id,password_salt,password_hash FROM users WHERE email=?", (email,)).fetchone()
         # Perform a PBKDF2 operation for unknown users too, reducing account-enumeration timing differences.
