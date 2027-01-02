@@ -147,3 +147,17 @@ def test_oversized_session_revocation_is_rejected_before_hashing(tmp_path, monke
         accounts.revoke_session("x" * 257)
 
     assert accounts.resolve_session(token) == user_id
+
+
+def test_oversized_email_is_rejected_before_database_lookup_or_pbkdf2(tmp_path, monkeypatch):
+    accounts = store(tmp_path)
+    oversized_email = "a" * 250 + "@example.com"
+
+    with pytest.raises(ValueError, match="Invalid email"):
+        accounts.register(oversized_email, "a-strong-password")
+
+    def unexpected_hash(*_args, **_kwargs):
+        pytest.fail("PBKDF2 must not run for an oversized login email")
+
+    monkeypatch.setattr(accounts, "_password_hash", unexpected_hash)
+    assert accounts.authenticate(oversized_email, "a-strong-password") is None
