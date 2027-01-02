@@ -121,3 +121,14 @@ def test_concurrent_credit_debits_cannot_overspend(tmp_path):
         results = list(pool.map(debit, range(10)))
     assert sum(results) == 5
     assert accounts.balance(user_id) == 0
+
+
+def test_oversized_login_is_rejected_before_pbkdf2(tmp_path, monkeypatch):
+    accounts = store(tmp_path)
+    accounts.register("guard@example.com", "a-strong-password")
+
+    def unexpected_hash(*_args, **_kwargs):
+        pytest.fail("PBKDF2 must not run for an oversized login password")
+
+    monkeypatch.setattr(accounts, "_password_hash", unexpected_hash)
+    assert accounts.authenticate("guard@example.com", "x" * 257) is None
