@@ -165,9 +165,12 @@ class AccountStore:
             if not row:
                 db.rollback()
                 raise ValueError("Unknown account.")
-            prior = db.execute("SELECT 1 FROM credit_ledger WHERE user_id=? AND idempotency_key=?",
+            prior = db.execute("SELECT delta FROM credit_ledger WHERE user_id=? AND idempotency_key=?",
                                (user_id, idempotency_key)).fetchone()
             if prior:
+                if int(prior["delta"]) != -amount:
+                    db.rollback()
+                    raise ValueError("Idempotency key was already used with a different amount.")
                 db.commit()
                 return int(row["credits"])
             balance = int(row["credits"])
