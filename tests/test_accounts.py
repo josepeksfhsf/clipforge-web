@@ -225,3 +225,22 @@ def test_account_store_rolls_back_and_closes_connection_after_error(tmp_path, mo
     with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
         opened[0].execute("SELECT 1")
     assert accounts.balance(user_id) == 10
+
+
+def test_job_owner_cannot_be_reassigned_or_created_for_unknown_account(tmp_path):
+    accounts = store(tmp_path)
+    alice = accounts.register("alice-owner@example.com", "alice-owner-strong-password")
+    bob = accounts.register("bob-owner@example.com", "bob-owner-strong-password")
+    job_id = "c" * 32
+
+    accounts.create_job(job_id, alice)
+
+    # A retry or conflicting request must never transfer an existing job to Bob.
+    with pytest.raises(sqlite3.IntegrityError):
+        accounts.create_job(job_id, bob)
+    assert accounts.owns_job(job_id, alice)
+    assert not accounts.owns_job(job_id, bob)
+
+    # Foreign-key enforcement also prevents orphan jobs with no account owner.
+    with pytest.raises(sqlite3.IntegrityError):
+        accounts.create_job("d" * 32, "missing-account")
