@@ -87,7 +87,7 @@ def _is_job_folder_within_root(folder):
 def cleanup_expired_jobs():
     with mutex, UPLOAD_LOCK:
         publishing={v.get("job_id") for v in UPLOADS.values()
-                    if v.get("status") in ("queued","working")}
+                    if isinstance(v, dict) and v.get("status") in ("queued","working")}
         now=time.time()
         for key,val in list(jobs.items()):
             # Publishing and actively rendering jobs are never cleanup candidates,

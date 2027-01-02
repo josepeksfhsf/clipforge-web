@@ -235,3 +235,29 @@ def test_cleanup_discards_non_dict_job_record_without_crashing(tmp_path, monkeyp
     main.cleanup_expired_jobs()
 
     assert "7" * 32 not in main.jobs
+
+
+def test_cleanup_ignores_corrupt_upload_record_without_crashing(tmp_path, monkeypatch):
+    root = tmp_path / "jobs"
+    root.mkdir()
+    folder = root / ("6" * 32)
+    folder.mkdir()
+    protected = folder / "keep.mp4"
+    protected.write_bytes(b"cleanup must still process valid jobs")
+
+    monkeypatch.setattr(main, "ROOT", root)
+    monkeypatch.setattr(main, "jobs", {
+        "6" * 32: {
+            "status": "done",
+            "created": time.time() - main.JOB_TTL_SECONDS - 10,
+            "folder": str(folder),
+            "clips": [],
+        }
+    })
+    # A malformed upload snapshot must not crash the global cleanup pass.
+    monkeypatch.setattr(main, "UPLOADS", {"broken-upload": ["corrupt"]})
+
+    main.cleanup_expired_jobs()
+
+    assert "6" * 32 not in main.jobs
+    assert not folder.exists()
