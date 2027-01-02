@@ -90,10 +90,29 @@ def cleanup_expired_jobs():
                     if v.get("status") in ("queued","working")}
         now=time.time()
         for key,val in list(jobs.items()):
-            if (now-val["created"]>JOB_TTL_SECONDS and key not in publishing
-                    and val["status"] not in ("queued","working")):
-                # A corrupt/stale job record must never make cleanup delete outside ROOT.
-                job_folder = Path(val.get("folder", ""))
+            # Publishing and actively rendering jobs are never cleanup candidates,
+            # even if a stale/corrupt timestamp was persisted for them.
+            if key in publishing or (isinstance(val, dict) and val.get("status") in ("queued", "working")):
+                continue
+            # Treat malformed snapshots as metadata only: evict the in-memory entry,
+            # but do not trust its path or delete any files from it.
+            if not isinstance(val, dict):
+                jobs.pop(key, None)
+                continue
+            try:
+                created = float(val["created"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                jobs.pop(key, None)
+                continue
+            if not math.isfinite(created):
+                jobs.pop(key, None)
+                continue
+            if now-created <= JOB_TTL_SECONDS:
+                continue
+            # A corrupt/stale job record must never make cleanup delete outside ROOT.
+            folder_value = val.get("folder")
+            if isinstance(folder_value, (str, os.PathLike)) and folder_value:
+                job_folder = Path(folder_value)
                 # Never recurse through a symlink, even when its target is inside ROOT.
                 # A job record must not be able to redirect cleanup into another job.
                 if job_folder.is_symlink():
@@ -103,7 +122,7 @@ def cleanup_expired_jobs():
                         pass
                 elif _is_job_folder_within_root(job_folder):
                     shutil.rmtree(job_folder.resolve(),ignore_errors=True)
-                del jobs[key]
+            jobs.pop(key, None)
         # Clear abandoned folders left behind after a process restart.
         for folder in ROOT.iterdir():
             try:
