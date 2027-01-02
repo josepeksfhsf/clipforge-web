@@ -161,3 +161,22 @@ def test_oversized_email_is_rejected_before_database_lookup_or_pbkdf2(tmp_path, 
 
     monkeypatch.setattr(accounts, "_password_hash", unexpected_hash)
     assert accounts.authenticate(oversized_email, "a-strong-password") is None
+
+
+
+def test_non_ascii_session_tokens_are_rejected_before_hashing(tmp_path, monkeypatch):
+    accounts = store(tmp_path)
+    user_id = accounts.register("unicode-session@example.com", "a-strong-password")
+    valid_token = accounts.create_session(user_id)
+
+    def unexpected_hash(*_args, **_kwargs):
+        pytest.fail("Malformed non-ASCII session tokens must be rejected before hashing")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("accounts.hashlib.sha256", unexpected_hash)
+        assert accounts.resolve_session("token-\u2603") is None
+        accounts.revoke_session("token-\u2603")
+        assert accounts.resolve_session("\ud800") is None
+        accounts.revoke_session("\ud800")
+
+    assert accounts.resolve_session(valid_token) == user_id
