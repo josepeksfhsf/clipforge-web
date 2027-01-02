@@ -200,3 +200,28 @@ def test_account_store_closes_each_sqlite_connection(tmp_path, monkeypatch):
     with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
         opened[0].execute("SELECT 1")
 
+def test_account_store_rolls_back_and_closes_connection_after_error(tmp_path, monkeypatch):
+    accounts = store(tmp_path)
+    user_id = accounts.register("rollback@example.com", "rollback-strong-password")
+    seed_credits(accounts.path, user_id, 10)
+
+    original_connect = sqlite3.connect
+    opened = []
+
+    def tracking_connect(*args, **kwargs):
+        connection = original_connect(*args, **kwargs)
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr("accounts.sqlite3.connect", tracking_connect)
+
+    with pytest.raises(RuntimeError, match="force rollback"):
+        with accounts._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("UPDATE users SET credits=0 WHERE id=?", (user_id,))
+            raise RuntimeError("force rollback")
+
+    assert len(opened) == 1
+    with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+        opened[0].execute("SELECT 1")
+    assert accounts.balance(user_id) == 10
