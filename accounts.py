@@ -62,6 +62,10 @@ class AccountStore:
                     UNIQUE(user_id, idempotency_key)
                 );
             """)
+        # Account databases contain password verifiers, session hashes and credit history.
+        # Restrict the file to this process owner on POSIX hosts (e.g. Render/Docker).
+        if os.name == "posix":
+            os.chmod(self.path, 0o600)
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
