@@ -95,6 +95,10 @@ class AccountStore:
         return user_id
 
     def authenticate(self, email: str, password: str) -> str | None:
+        # Match registration's upper bound before PBKDF2. Hashing attacker-controlled
+        # multi-megabyte passwords would otherwise consume CPU on every login attempt.
+        if not isinstance(password, str) or len(password) > 256:
+            return None
         email = email.strip().casefold() if isinstance(email, str) else ""
         with self._connect() as db:
             row = db.execute("SELECT id,password_salt,password_hash FROM users WHERE email=?", (email,)).fetchone()
